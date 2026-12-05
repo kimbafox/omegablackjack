@@ -1,67 +1,90 @@
 # Blackjack para OMEGANETICS
 
-Este servicio sirve el juego en `/blackjack/`. El blackjack se calcula en el
-servidor y **no tiene apuestas ni modifica OmegaCoin**. No conecta a PostgreSQL,
-no necesita `DATABASE_URL`, no crea tablas y no recibe contraseñas. El juego y
-sus estadísticas se guardan temporalmente en memoria: se pierden al reiniciar.
-Al abrir directamente la raíz de este servicio, se redirige a `/blackjack/`.
+Este servicio tiene su propio dominio y sesión. Usa las cuentas existentes de
+PostgreSQL y permite apostar OmegaCoin desde la billetera del usuario
+autenticado. No crea cuentas ni billeteras. Las partidas se guardan en la base
+de datos y se pueden continuar después de reiniciar o iniciar sesión de nuevo.
 
-## Integración obligatoria
+## Reglas
 
-El backend de OMEGANETICS debe existir y gestionar el inicio de sesión y las
-cookies. En el mismo origen HTTPS, configura un proxy inverso para que:
+* La apuesta mínima es 5 OmegaCoin, en múltiplos de 5. Los botones permiten
+  sumar o restar 5 o 10, sin superar el saldo disponible.
+* Al repartir se descuenta la apuesta. Una victoria, incluido el blackjack
+  inicial, paga el doble; un empate devuelve la apuesta y una derrota la pierde.
+* Al visitar el juego con sesión activa se acreditan automáticamente 20
+  OmegaCoin, una vez por cuenta y por día UTC.
+* El servidor controla las cartas, valida la sesión y guarda los movimientos.
+  Los cambios de saldo y la partida se registran en una única transacción; las
+  acciones repetidas con el mismo identificador no se aplican dos veces.
+  No se puede iniciar otra partida ni reiniciar las estadísticas hasta
+  terminar la partida en curso.
 
-* `/blackjack` y `/blackjack/*` lleguen a este servicio conservando el prefijo y
-  la cabecera `Host` pública.
-* `/api/me`, `/api/profile/wallet` y `/login` lleguen **al backend de
-  OMEGANETICS**, no al servicio de blackjack.
+## Variables en Railway
 
-La cookie de sesión de OMEGANETICS debe ser válida para ese host y para `/api`
-(normalmente `Path=/`), con `HttpOnly`, `Secure` y una política `SameSite`
-apropiada. El servidor de OMEGANETICS debe validar cada sesión y devolver datos
-solo del usuario autenticado, sin aceptar un ID de usuario proporcionado por el
-cliente. Sus respuestas privadas deben incluir `Cache-Control: no-store`. El
-inicio de sesión debe aceptar `/login?next=%2Fblackjack%2F` y validar `next`
-como ruta local para evitar redirecciones externas.
+Configura estas variables en el servicio del juego, sin subirlas al repositorio:
 
-La página llama primero a `GET /api/me`: admite un usuario con `id` o
-`{ "user": { "id": "..." } }`; `401`, `403` o `{ "user": null }` indican que
-hay que iniciar sesión. Después solicita `GET /api/profile/wallet`, que debe
-devolver `{ "balance": "123", "movements": [] }`. Cada movimiento debe incluir
-`amount`, `reason` y `created_at`; balance y amount pueden ser números o cadenas
-decimales. Si el contrato real difiere, adapta la integración al contrato real;
-no uses saldos de prueba como sustituto. Los errores se muestran y no se habilita
-el juego desde la página hasta comprobar sesión y billetera.
+* `DATABASE_URL`: URL de PostgreSQL con acceso a las tablas existentes.
+* `NODE_ENV`: `production`.
+* `PUBLIC_ORIGIN`: origen HTTPS exacto del juego, por ejemplo
+  `https://juego.example.com`, sin ruta ni barra final.
+* `SESSION_SECRET`: secreto **nuevo e independiente** del sitio principal,
+  aleatorio y persistente, de al menos 32 bytes. Para generar uno ejecuta
+  `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`
+  en tu equipo y guarda el resultado solo en Railway. No reutilices el secreto
+  de OMEGANETICS.
+* `GOOGLE_CLIENT_ID`: ID público de un cliente OAuth web de Google configurado
+  para el juego. En Google Cloud añade `PUBLIC_ORIGIN` como origen autorizado
+  de JavaScript y configura la pantalla de consentimiento y publicación. El
+  cliente puede ser el usado por OMEGANETICS si también autoriza este origen.
+* `PORT`: Railway lo proporciona automáticamente.
 
-La ruta de juego no constituye una autorización de cuenta: el juego es público
-y sin valor económico, y su cookie es independiente de la de OMEGANETICS.
-Bloquear botones en el navegador no protege operaciones sensibles. Para
-operaciones futuras con monedas, el servidor autorizado debe validar la sesión
-y las reglas, actualizar la billetera y registrar `omega_movements` en una
-transacción atómica; nunca confiar en el resultado enviado por el navegador.
+El servicio inicia con `npm start`; si falta alguna configuración requerida, no
+arranca e indica qué variable falta, sin mostrar su valor. Para PostgreSQL usa
+una conexión privada o TLS verificada según la configuración de Railway. Es
+recomendable limitar los permisos de la cuenta de base de datos a las consultas
+de usuarios, actualización de billeteras e inserción de movimientos necesarios.
+Estas tablas y la columna `users.session_version` deben existir. Al arrancar,
+el juego crea automáticamente `blackjack_games`, `blackjack_actions` y
+`blackjack_daily_rewards`; la cuenta debe tener permiso `CREATE` en el esquema
+correspondiente. Si no puede crear las tablas, el servicio no arrancará.
+Los archivos copiados del backend de OMEGANETICS no se arrancan por separado;
+el servidor del juego usa sus propias rutas de autenticación y billetera.
 
-## Railway
+## Inicio de sesión y seguridad
 
-Sube esta carpeta a un repositorio y crea un servicio Railway desde él. Railway
-ejecuta `npm start` y proporciona `PORT`; configura `NODE_ENV=production` para
-que la cookie del juego use `Secure`. Configura el proxy anterior y HTTPS en el
-dominio compartido. El servicio de OMEGANETICS es el único que debe recibir sus
-propias variables de conexión a PostgreSQL; mantenlas privadas en Railway.
-Publicar este servicio directamente en un dominio distinto **no comparte la
-sesión**. Para dominios distintos se requiere una integración autorizada,
-preferiblemente OpenID Connect con Authorization Code y PKCE, gestionada por
-ambos backends; no se deben copiar cookies ni tokens privados entre sitios.
+* Correo y contraseña: se verifica `users.password_hash` con bcrypt. La
+  contraseña se envía por HTTPS a este servidor y no se guarda.
+* Google: el servidor verifica el token con Google y busca el `google_sub`
+  existente. No crea cuentas ni vincula cuentas por correo. Una cuenta que
+  todavía no tenga Google vinculado debe vincularse en OMEGANETICS primero.
+* El juego emite su propia cookie `HttpOnly`, `Secure` y `SameSite=Strict`;
+  no copia la sesión del otro sitio. La sesión dura 30 minutos y valida en cada
+  consulta que la cuenta siga activa y su `session_version` no haya cambiado.
+  Cerrar sesión elimina la cookie del navegador; un token robado previamente
+  sigue válido como máximo hasta su vencimiento o el cambio de `session_version`.
+* El saldo, las apuestas y los regalos se gestionan por el ID de la sesión, sin
+  aceptar un ID de usuario del navegador. Los importes se devuelven como
+  cadenas para preservar los valores `BIGINT`.
+* El límite de intentos está en la memoria de cada instancia y no reemplaza
+  protección contra bots y límites de tráfico en el proxy o WAF de producción.
+  No se debe exponer el puerto del servicio sin protección contra abuso.
+
+El resultado enviado por el navegador no se utiliza para acreditar monedas.
 
 ## Desarrollo y pruebas
 
-Con Node.js 20 o superior:
+Se requiere Node.js 20 o superior. Con las variables anteriores configuradas y
+una base de desarrollo compatible:
 
 ```powershell
+npm ci
 npm start
 npm test
 ```
 
-El servicio escucha en `0.0.0.0` en `PORT` (3000 por defecto). Para probar la
-integración real localmente, utiliza un proxy local que enrute las rutas como
-se indica arriba y un backend de OMEGANETICS de desarrollo. Sin ese backend la
-página informará del error y no mostrará un saldo ficticio.
+En desarrollo `PUBLIC_ORIGIN` puede ser `http://localhost:3000`. Para probar las
+transacciones con PostgreSQL, configura `TEST_DATABASE_URL` con una base local
+aislada llamada `blackjack_test` y ejecuta `npm test`; la prueba crea y elimina
+su propio esquema temporal. Las pruebas no verifican tus credenciales, la
+configuración real de Google ni la base de Railway. No compartas variables,
+contraseñas ni datos reales al pedir ayuda.

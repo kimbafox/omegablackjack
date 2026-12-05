@@ -1,0 +1,121 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { Pool } = require('pg');
+const { initialize, claimDaily, act } = require('../backend/game');
+
+test('PostgreSQL: regalos, apuestas, reintentos y partidas persistentes', { skip: !process.env.TEST_DATABASE_URL }, async t => {
+  const url = new URL(process.env.TEST_DATABASE_URL);
+  if (!['localhost', '127.0.0.1'].includes(url.hostname) || url.pathname !== '/blackjack_test') {
+    throw new Error('Las pruebas requieren una base local aislada llamada blackjack_test.');
+  }
+  const schema = 'blackjack_test_' + crypto.randomBytes(8).toString('hex');
+  const admin = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c search_path=${schema}` });
+  t.after(async () => {
+    await pool.end();
+    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    await admin.end();
+  });
+  await pool.query(`
+    CREATE TABLE users (id UUID PRIMARY KEY);
+    CREATE TABLE omega_wallets (
+      id UUID PRIMARY KEY, user_id UUID UNIQUE NOT NULL REFERENCES users(id),
+      balance BIGINT NOT NULL CHECK (balance >= 0), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE omega_movements (
+      id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      wallet_id UUID NOT NULL REFERENCES omega_wallets(id), amount BIGINT NOT NULL CHECK (amount <> 0),
+      balance_after BIGINT NOT NULL CHECK (balance_after >= 0), reason TEXT NOT NULL, actor_id UUID REFERENCES users(id),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  const first = crypto.randomUUID(), second = crypto.randomUUID(), overflow = crypto.randomUUID();
+  for (const [user, balance] of [[first, '100'], [second, '0'], [overflow, '9223372036854775807']]) {
+    await pool.query('INSERT INTO users (id) VALUES ($1)', [user]);
+    await pool.query('INSERT INTO omega_wallets (id, user_id, balance) VALUES ($1, $2, $3)', [crypto.randomUUID(), user, balance]);
+  }
+  await Promise.all([initialize(pool), initialize(pool)]);
+  const rewards = await Promise.all(Array.from({ length: 12 }, () => claimDaily(pool, first)));
+  assert.equal(rewards.filter(value => value.claimed).length, 1);
+  let wallet = (await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id = $1', [first])).rows[0];
+  assert.equal(wallet.balance, '120');
+
+  const state = await act(pool, first, 'state', {});
+  const input = { bet: '10', revision: state.revision, requestId: crypto.randomUUID() };
+  const results = await Promise.all(Array.from({ length: 8 }, () => act(pool, first, 'new', input)));
+  let game = results[0];
+  assert.ok(results.every(item => item.revision === 1));
+  assert.equal('deck' in game, false);
+  if (game.phase === 'play') {
+    assert.deepEqual(game.dealer[1], { hidden: true });
+    const stand = { revision: game.revision, requestId: crypto.randomUUID() };
+    const stands = await Promise.all(Array.from({ length: 8 }, () => act(pool, first, 'stand', stand)));
+    game = stands[0];
+    assert.ok(stands.every(item => item.revision === 2));
+  }
+  assert.equal(game.phase, 'done');
+  const expected = game.result === 'win' ? '130' : game.result === 'tie' ? '120' : '110';
+  wallet = (await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id = $1', [first])).rows[0];
+  assert.equal(wallet.balance, expected);
+  const moves = (await pool.query('SELECT reason FROM omega_movements WHERE actor_id = $1 ORDER BY id', [first])).rows;
+  assert.equal(moves.filter(item => item.reason === 'Blackjack: apuesta').length, 1);
+  assert.equal(moves.filter(item => item.reason === 'Blackjack: premio' || item.reason === 'Blackjack: devolución por empate').length, game.result === 'loss' ? 0 : 1);
+  const resumed = await act(pool, first, 'state', {});
+  assert.deepEqual(resumed, game);
+  await assert.rejects(() => act(pool, first, 'new', { ...input, bet: '15' }), { status: 409 });
+  await assert.rejects(() => act(pool, first, 'new', { bet: '10', revision: 0, requestId: crypto.randomUUID() }), { status: 409 });
+  await pool.query('UPDATE blackjack_daily_rewards SET reward_day = reward_day - 1 WHERE user_id = $1', [first]);
+  assert.equal((await claimDaily(pool, first)).claimed, true);
+  assert.equal((await claimDaily(pool, first)).claimed, false);
+  assert.equal((await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id=$1', [first])).rows[0].balance, (BigInt(expected) + 20n).toString());
+
+  const emptyState = await act(pool, second, 'state', {});
+  for (const invalidBet of ['0', '3', '7', '-5', '5.0', '9223372036854775808', 5]) {
+    await assert.rejects(() => act(pool, second, 'new', { bet: invalidBet, revision: 0, requestId: crypto.randomUUID() }), { status: 400 });
+  }
+  await assert.rejects(() => act(pool, second, 'new', { bet: '5', revision: emptyState.revision, requestId: crypto.randomUUID() }), { status: 409 });
+  assert.equal((await act(pool, second, 'state', {})).revision, 0);
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM omega_movements WHERE actor_id = $1', [second])).rows[0].n, 0);
+  await assert.rejects(() => claimDaily(pool, overflow), { status: 409 });
+  await pool.query('UPDATE omega_wallets SET balance = 0 WHERE user_id = $1', [overflow]);
+  assert.equal((await claimDaily(pool, overflow)).claimed, true);
+
+  for (const [result, playerRank, expectedBalance] of [['win', '9', '110'], ['tie', '7', '100'], ['loss', '6', '90']]) {
+    const user = crypto.randomUUID();
+    await pool.query('INSERT INTO users (id) VALUES ($1)', [user]);
+    await pool.query('INSERT INTO omega_wallets (id, user_id, balance) VALUES ($1, $2, 90)', [crypto.randomUUID(), user]);
+    const playing = {
+      phase: 'play', bet: '10', stats: { win: 0, loss: 0, tie: 0 },
+      player: [{ s: 'clubs', r: '10' }, { s: 'hearts', r: playerRank }],
+      dealer: [{ s: 'clubs', r: '10' }, { s: 'spades', r: '7' }], deck: [], result: null
+    };
+    await pool.query('INSERT INTO blackjack_games (user_id, state) VALUES ($1, $2::jsonb)', [user, JSON.stringify(playing)]);
+    await initialize(pool);
+    const recovered = await act(pool, user, 'state', {});
+    assert.equal(recovered.phase, 'play');
+    assert.deepEqual(recovered.dealer[1], { hidden: true });
+    const request = { requestId: crypto.randomUUID(), revision: recovered.revision };
+    const finished = await act(pool, user, 'stand', request);
+    assert.equal(finished.result, result);
+    assert.equal((await act(pool, user, 'stand', request)).revision, finished.revision);
+    assert.equal((await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id=$1', [user])).rows[0].balance, expectedBalance);
+    assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM omega_movements WHERE actor_id=$1', [user])).rows[0].n, result === 'loss' ? 0 : 1);
+  }
+
+  const naturalUser = crypto.randomUUID();
+  await pool.query('INSERT INTO users (id) VALUES ($1)', [naturalUser]);
+  await pool.query('INSERT INTO omega_wallets (id, user_id, balance) VALUES ($1, $2, 100)', [crypto.randomUUID(), naturalUser]);
+  const originalRandomInt = crypto.randomInt;
+  try {
+    crypto.randomInt = (min, max) => max === undefined ? min - 1 : min === 0 ? 0 : 12;
+    const naturalGame = await act(pool, naturalUser, 'new', { requestId: crypto.randomUUID(), revision: 0, bet: '10' });
+    assert.equal(naturalGame.result, 'win');
+    assert.equal(naturalGame.playerScore, 21);
+    assert.equal((await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id=$1', [naturalUser])).rows[0].balance, '110');
+  } finally {
+    crypto.randomInt = originalRandomInt;
+  }
+});

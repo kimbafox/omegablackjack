@@ -13,20 +13,34 @@ body:before{content:'';position:fixed;inset:-8px;z-index:-1;pointer-events:none;
 @media(max-width:700px){.preview-frame{position:relative;left:auto;top:auto;transform:none;width:100px;margin:0 0 12px;flex-shrink:0}}
 @media(max-width:480px){.crupier-section{top:90px}}
 .account-panel{max-width:1056px;margin:20px auto}
+.account-panel summary{cursor:pointer;font-weight:bold;color:#ffff00;font-size:20px}
+.bet-controls{display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;margin:20px 0}
+.bet-controls input{width:180px;padding:10px;font-size:18px}
+.bet-controls button{padding:10px 14px}
 .table-container{margin-top:210px}
 .crupier-section{top:auto;bottom:calc(100% - 30px)}
 </style>
-<section class="panel account-panel" aria-label="Cuenta de OMEGANETICS">
-<h2>CUENTA Y OMEGACOIN</h2>
+<details class="panel account-panel" aria-label="Cuenta de OMEGANETICS" open>
+<summary>CUENTA Y OMEGACOIN · abrir / minimizar</summary>
 <p id="accountStatus" role="status">Comprobando sesión...</p>
-<p><a id="loginLink" href="/login?next=%2Fblackjack%2F" hidden style="color:#ffff00">Iniciar sesión en OMEGANETICS</a></p>
+<div id="loginPanel" hidden>
+<form id="loginForm">
+<p><label>Correo <input name="email" type="email" autocomplete="username" maxlength="254" required></label></p>
+<p><label>Contraseña <input name="password" type="password" autocomplete="current-password" maxlength="72" required></label></p>
+<button type="submit">Iniciar sesión</button>
+</form>
+<p>O inicia sesión con la cuenta de Google vinculada a OMEGANETICS:</p>
+<div id="googleSignIn"></div>
+<p id="googleStatus" role="status"></p>
+</div>
 <div id="wallet" hidden>
 <p>Saldo: <strong id="walletBalance"></strong> OmegaCoin</p>
 <p>Últimos movimientos:</p>
 <ul id="walletMovements"></ul>
 </div>
 <button id="refreshWallet" type="button">Actualizar cuenta</button>
-</section>
+<button id="logout" type="button" hidden>Cerrar sesión</button>
+</details>
 <main>
 <header>
 <div><small>EST. 21 / MESA DE DUELO</small><h1>BLACKJACK: JOKER CLASH</h1></div>
@@ -62,6 +76,15 @@ body:before{content:'';position:fixed;inset:-8px;z-index:-1;pointer-events:none;
 </div>
 </section>
 </div>
+<div class="bet-controls" aria-label="Apuesta">
+<label for="bet">Apuesta OmegaCoin:</label>
+<input id="bet" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="19" value="5">
+<button id="minus10" type="button">−10</button>
+<button id="minus5" type="button">−5</button>
+<button id="plus5" type="button">+5</button>
+<button id="plus10" type="button">+10</button>
+<span>Apuesta actual: <b id="currentBet">—</b></span>
+</div>
 <div class="actions">
 <button id="new" disabled>REPARTIR</button>
 <button id="hit" disabled>PEDIR +</button>
@@ -71,24 +94,26 @@ body:before{content:'';position:fixed;inset:-8px;z-index:-1;pointer-events:none;
 <section class="rules">
 <div class="panel"><h2>RED JOKER</h2><p>Se transforma aleatoriamente en 6, 7, 8, 9, 10, J, Q o K.</p></div>
 <div class="panel"><h2>BLACK JOKER</h2><p>Se transforma en A, 2, 3, 4 o 5. El as vale 1 u 11.</p></div>
-<div class="panel"><h2>REGLAS DE LA MESA</h2><p>Gana acercándote a 21 sin pasarte. La banca pide hasta 17. J, Q y K valen 10. Sin apuestas.</p></div>
+<div class="panel"><h2>REGLAS DE LA MESA</h2><p>La banca pide hasta 17. Victoria: recibes el doble de la apuesta; empate: recuperas la apuesta; derrota: la pierdes.</p></div>
 </section>
 <p><small id="assetInfo"></small></p>
 </main>
 <script src="/blackjack/account.js"></script>
 <script>
-const $=id=>document.getElementById(id);let assets={},busy=false,phase='idle';const symbols={clubs:'♣',diamonds:'♦',hearts:'♥',spades:'♠',jokers:'★'};
+const $=id=>document.getElementById(id);let assets={},busy=false,phase='idle',revision=null;const symbols={clubs:'♣',diamonds:'♦',hearts:'♥',spades:'♠',jokers:'★'};
 function card(c){let el=document.createElement('div');el.className='card'+(c.hidden?' back':'')+(['hearts','diamonds'].includes(c.s)||c.r==='red-joker'?' red':'')+(c.as?' joker':'');let face=document.createElement('div');face.className='face';face.textContent=c.hidden?'✦':c.as?'★':c.r+' '+symbols[c.s];el.append(face);if(!c.hidden){let corner=document.createElement('span');corner.className='corner';corner.textContent=c.as?'JOKER':c.r;el.append(corner)}let src=c.hidden?'partetrasera.png':assets[c.s+'/'+c.r];if(src){let img=document.createElement('img');img.alt=c.hidden?'Carta oculta':c.r+' '+c.s;img.onerror=()=>img.remove();img.src=src;el.append(img)}if(c.as){let b=document.createElement('span');b.className='power';b.textContent='¡'+c.as+'!';el.append(b)}el.addEventListener('mouseenter',()=>showCardPreview(c,src));el.addEventListener('mouseleave',hideCardPreview);return el}
 function showCardPreview(c,src){let preview=$('cardPreview');preview.classList.toggle('red',['hearts','diamonds'].includes(c.s)||c.r==='red-joker');if(src){let img=document.createElement('img');img.alt=c.hidden?'Carta oculta':c.r+' '+c.s;img.src=src;preview.replaceChildren(img)}else{let face=document.createElement('div');face.className='face';face.textContent=c.hidden?'✦':c.as?'★':c.r+' '+symbols[c.s];preview.replaceChildren(face)}preview.classList.add('show')}
 function hideCardPreview(){$('cardPreview').classList.remove('show')}
 function hand(id,arr){let box=$(id);arr.forEach((c,i)=>{let key=JSON.stringify(c);if(box.children[i]?.dataset.key===key)return;let el=card(c);el.dataset.key=key;el.style.animationDelay=(i*100)+'ms';if(box.children[i])box.replaceChild(el,box.children[i]);else box.append(el)});while(box.children.length>arr.length)box.lastChild.remove()}
-function controls(){for(const id of ['hit','stand'])$(id).disabled=!accountReady||busy||phase!=='play';for(const id of ['new','reset'])$(id).disabled=!accountReady||busy||phase==='play'}
+function controls(){for(const id of ['hit','stand'])$(id).disabled=!accountReady||busy||revision===null||phase!=='play';for(const id of ['new','reset','bet','minus10','minus5','plus5','plus10'])$(id).disabled=!accountReady||busy||revision===null||phase==='play'}
 function updateCrupier(){if(phase==='play'){$('crupier-img').src='/blackjack/assets/Crupier_barajando.gif'}else{$('crupier-img').src='/blackjack/assets/Crupierneutral.gif'}}
-async function act(a){if(busy||!accountReady)return;busy=true;controls();try{let response=await fetch('/blackjack/api/game?action='+a,{method:'POST'});if(!response.ok)throw Error();let g=await response.json();phase=g.phase;updateCrupier();if(a==='new'){$('player').replaceChildren();$('dealer').replaceChildren();hideCardPreview()}hand('player',g.player);hand('dealer',g.dealer);$('ps').textContent=g.playerScore??'—';$('ds').textContent=g.dealerScore??'—';$('wins').textContent=g.stats.win;$('losses').textContent=g.stats.loss;$('ties').textContent=g.stats.tie;let m=$('message');m.textContent=phase==='idle'?'¡Comienza el duelo!':phase==='play'?'¡Tu turno!':({win:'¡VICTORIA!',loss:g.playerScore>21?'¡TE PASASTE DE 21!':'¡LA BANCA GANA!',tie:'¡EMPATE!'})[g.result];m.classList.remove('flash');void m.offsetWidth;m.classList.add('flash');}catch(e){$('message').textContent='No se pudo conectar.'}finally{busy=false;controls()}}
+async function act(a){if(busy||!accountReady)return;if(a==='new'){const value=$('bet').value;if(!/^[1-9]\d{0,18}$/.test(value)||BigInt(value)<5n||BigInt(value)%5n!==0n||BigInt(value)>9223372036854775805n){$('message').textContent='La apuesta debe ser un múltiplo de 5 válido.';return}}busy=true;controls();try{const input=a==='state'?{}:{requestId:crypto.randomUUID(),revision,...(a==='new'?{bet:$('bet').value}:{})};let response=await fetch('/blackjack/api/game?action='+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});let g=await response.json();if(!response.ok)throw Error(g.error||'No se pudo procesar la partida.');phase=g.phase;revision=g.revision;updateCrupier();if(a==='new'){$('player').replaceChildren();$('dealer').replaceChildren();hideCardPreview()}hand('player',g.player);hand('dealer',g.dealer);$('ps').textContent=g.playerScore??'—';$('ds').textContent=g.dealerScore??'—';$('wins').textContent=g.stats.win;$('losses').textContent=g.stats.loss;$('ties').textContent=g.stats.tie;$('currentBet').textContent=g.bet??'—';let m=$('message');m.textContent=phase==='idle'?'¡Comienza el duelo!':phase==='play'?'¡Tu turno!':({win:'¡VICTORIA!',loss:g.playerScore>21?'¡TE PASASTE DE 21!':'¡LA BANCA GANA!',tie:'¡EMPATE!'})[g.result];m.classList.remove('flash');void m.offsetWidth;m.classList.add('flash');if(a!=='state')accountReady=await window.loadOmegaAccount();}catch(e){revision=null;$('message').textContent=(e instanceof Error?e.message:'No se pudo conectar.')+' Actualiza la cuenta para continuar.'}finally{busy=false;controls()}}
 for(let id of ['new','hit','stand','reset'])$(id).onclick=()=>act(id);
 let accountReady=false;
-async function refreshAccount(){accountReady=false;controls();accountReady=await window.loadOmegaAccount();controls();if(accountReady)await act('state')}
+async function refreshAccount(){accountReady=false;revision=null;controls();accountReady=await window.loadOmegaAccount();if(accountReady)await act('state');else{phase='idle';updateCrupier();$('player').replaceChildren();$('dealer').replaceChildren();$('currentBet').textContent='—';$('ps').textContent='—';$('ds').textContent='—';for(const id of ['wins','losses','ties'])$(id).textContent='0';hideCardPreview()}controls()}
 $('refreshWallet').onclick=refreshAccount;
+window.initOmegaLogin(refreshAccount);
+for(const [id,delta] of [['minus10',-10n],['minus5',-5n],['plus5',5n],['plus10',10n]])$(id).onclick=()=>{let value=/^\d{1,19}$/.test($('bet').value)?BigInt($('bet').value):5n;value+=delta;if(value<5n)value=5n;if(value>9223372036854775805n)value=9223372036854775805n;$('bet').value=String(value)};
 (async()=>{try{let response=await fetch('/blackjack/api/assets');if(!response.ok)throw Error();assets=await response.json();$('assetInfo').textContent=Object.keys(assets).length+'/54 imágenes. Las faltantes se muestran con símbolos.'}catch{$('assetInfo').textContent='No se pudieron cargar las imágenes de las cartas.'}await refreshAccount()})();
 </script>
 </html>

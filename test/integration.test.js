@@ -9,7 +9,7 @@ const { server } = require('../backend/server');
 const listening = new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 after(() => server.close());
 
-test('el servidor conserva el prefijo y protege el estado del juego', async () => {
+test('el servidor conserva el prefijo y falla sin configuración de juego', async () => {
   await listening;
   const base = `http://127.0.0.1:${server.address().port}`;
   let response = await fetch(`${base}/`, { redirect: 'manual' });
@@ -20,22 +20,9 @@ test('el servidor conserva el prefijo y protege el estado del juego', async () =
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   response = await fetch(`${base}/api/profile/wallet`);
-  assert.equal(response.status, 404);
-  response = await fetch(`${base}/blackjack/api/game?action=new`, {
-    method: 'POST', headers: { origin: 'https://otro.example' }
-  });
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 503);
   response = await fetch(`${base}/blackjack/api/game?action=new`, { method: 'POST' });
-  assert.equal(response.status, 200);
-  const cookie = response.headers.get('set-cookie');
-  assert.match(cookie, /HttpOnly; SameSite=Strict; Path=\/blackjack/);
-  const game = await response.json();
-  assert.equal(game.player.length, 2);
-  if (game.phase === 'play') assert.deepEqual(game.dealer[1], { hidden: true });
-  response = await fetch(`${base}/blackjack/api/game?action=state`, {
-    method: 'POST', headers: { cookie: cookie.split(';')[0] }
-  });
-  assert.deepEqual(await response.json(), game);
+  assert.equal(response.status, 503);
   response = await fetch(`${base}/blackjack/api/assets`);
   const assets = await response.json();
   assert.equal(Object.keys(assets).length, 54);
@@ -43,7 +30,7 @@ test('el servidor conserva el prefijo y protege el estado del juego', async () =
 });
 
 function account(responses) {
-  const ids = ['accountStatus', 'loginLink', 'wallet', 'refreshWallet', 'walletMovements', 'walletBalance'];
+  const ids = ['accountStatus', 'loginPanel', 'logout', 'wallet', 'refreshWallet', 'walletMovements', 'walletBalance'];
   const elements = Object.fromEntries(ids.map(id => [id, {
     hidden: false, disabled: false, textContent: '', children: [],
     replaceChildren() { this.children = []; },
@@ -67,12 +54,14 @@ function account(responses) {
 test('verifica sesión antes de mostrar la billetera y trata datos como texto', async () => {
   const app = account([
     { status: 200, body: { user: { id: 'usuario' } } },
-    { status: 200, body: { balance: '123.45', movements: [{ amount: '-2', reason: '<img>', created_at: '2026-01-01' }] } }
+    { status: 200, body: { claimed: true } },
+    { status: 200, body: { balance: 123, movements: [{ amount: -2, balanceAfter: 123, reason: '<img>', date: '2026-01-01T00:00:00.000Z' }] } }
   ]);
   assert.equal(await app.load(), true);
-  assert.deepEqual(app.calls.map(call => call.url), ['/api/me', '/api/profile/wallet']);
+  assert.deepEqual(app.calls.map(call => call.url), ['/api/me', '/api/profile/daily', '/api/profile/wallet']);
   assert.equal(app.calls[1].options.credentials, 'same-origin');
-  assert.equal(app.elements.walletBalance.textContent, '123.45');
+  assert.match(app.elements.accountStatus.textContent, /20 OmegaCoin/);
+  assert.equal(app.elements.walletBalance.textContent, '123');
   assert.match(app.elements.walletMovements.children[0].textContent, /<img>/);
   assert.equal(app.elements.wallet.hidden, false);
 });
@@ -82,17 +71,35 @@ test('no consulta la billetera sin sesión y muestra acceso al login', async () 
     const app = account([response]);
     assert.equal(await app.load(), false);
     assert.equal(app.calls.length, 1);
-    assert.equal(app.elements.loginLink.hidden, false);
+    assert.equal(app.elements.loginPanel.hidden, false);
     assert.equal(app.elements.wallet.hidden, true);
   }
 });
 
 test('una billetera inválida o sesión caducada nunca muestra un saldo', async () => {
-  for (const response of [{ status: 200, body: { balance: '10' } }, { status: 401 }]) {
-    const app = account([{ status: 200, body: { id: 'usuario' } }, response]);
+  for (const response of [{ status: 200, body: { balance: '10' } }, { status: 200, body: { balance: 9007199254740992, movements: [] } }, { status: 401 }]) {
+    const app = account([{ status: 200, body: { id: 'usuario' } }, { status: 200, body: { claimed: false } }, response]);
     assert.equal(await app.load(), false);
     assert.equal(app.elements.wallet.hidden, true);
     assert.ok(app.elements.accountStatus.textContent);
     assert.equal(app.elements.refreshWallet.disabled, false);
   }
+});
+
+test('una sesión activa puede cerrarse si falla la consulta de billetera', async () => {
+  const app = account([{ status: 200, body: { id: 'usuario' } }, { status: 200, body: { claimed: false } }, { status: 503 }]);
+  assert.equal(await app.load(), false);
+  assert.equal(app.elements.wallet.hidden, true);
+  assert.equal(app.elements.logout.hidden, false);
+});
+
+test('si el saldo máximo impide el regalo, permite consultar la billetera', async () => {
+  const app = account([
+    { status: 200, body: { id: 'usuario' } },
+    { status: 409, body: { error: 'El saldo excedería el máximo permitido.' } },
+    { status: 200, body: { balance: '9223372036854775807', movements: [] } }
+  ]);
+  assert.equal(await app.load(), true);
+  assert.equal(app.elements.wallet.hidden, false);
+  assert.match(app.elements.accountStatus.textContent, /máximo/);
 });
