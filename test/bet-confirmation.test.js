@@ -42,7 +42,8 @@ test('la apuesta solo se envía al confirmar el importe revisado', async () => {
         ok: true,
         json: async () => ({
           phase: url.endsWith('action=new') ? 'done' : 'idle', result: 'win',
-          player: [], dealer: [], stats: { win: 0, loss: 0, tie: 0 }, revision: 0
+          player: [], dealer: [], stats: { win: 0, loss: 0, tie: 0 }, revision: 0,
+          specialBlackjack: url.endsWith('action=new')
         })
       };
     }
@@ -54,6 +55,14 @@ test('la apuesta solo se envía al confirmar el importe revisado', async () => {
   element('walletBalance').textContent = '4';
   element('bet').emit('input');
   assert.equal(element('new').disabled, true);
+  element('walletBalance').textContent = '9223372036854775797';
+  element('bet').value = '5';
+  element('bet').emit('input');
+  assert.equal(element('new').disabled, false);
+  element('bet').value = '10';
+  element('bet').emit('input');
+  assert.equal(element('new').disabled, true);
+  assert.match(element('betHint').textContent, /premio máximo/);
   element('walletBalance').textContent = '20';
   element('bet').value = '10';
   element('bet').emit('input');
@@ -82,6 +91,7 @@ test('la apuesta solo se envía al confirmar el importe revisado', async () => {
   const requests = calls.filter(call => call.url.endsWith('action=new'));
   assert.equal(requests.length, 1);
   assert.equal(JSON.parse(requests[0].options.body).bet, '10');
+  assert.match(element('message').textContent, /PREMIO TRIPLE/);
 });
 
 test('el joker se revela tras ocho segundos y el poder exige una decisión', async () => {

@@ -67,12 +67,12 @@ test('PostgreSQL: regalos, apuestas, reintentos y partidas persistentes', { skip
     assert.ok(stands.every(item => item.revision === stand.revision + 1));
   }
   assert.equal(game.phase, 'done');
-  const expected = game.result === 'win' ? '130' : game.result === 'tie' ? '120' : '110';
+  const expected = game.result === 'win' ? (game.specialBlackjack ? '140' : '130') : game.result === 'tie' ? '120' : '110';
   wallet = (await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id = $1', [first])).rows[0];
   assert.equal(wallet.balance, expected);
   const moves = (await pool.query('SELECT reason FROM omega_movements WHERE actor_id = $1 ORDER BY id', [first])).rows;
   assert.equal(moves.filter(item => item.reason === 'Blackjack: apuesta').length, 1);
-  assert.equal(moves.filter(item => item.reason === 'Blackjack: premio' || item.reason === 'Blackjack: devolución por empate').length, game.result === 'loss' ? 0 : 1);
+  assert.equal(moves.filter(item => ['Blackjack: premio', 'Blackjack: premio especial', 'Blackjack: devolución por empate'].includes(item.reason)).length, game.result === 'loss' ? 0 : 1);
   const resumed = await act(pool, first, 'state', {});
   assert.deepEqual(resumed, game);
   await assert.rejects(() => act(pool, first, 'new', { ...input, bet: '15' }), { status: 409 });
@@ -121,12 +121,64 @@ test('PostgreSQL: regalos, apuestas, reintentos y partidas persistentes', { skip
   const originalRandomInt = crypto.randomInt;
   try {
     crypto.randomInt = (min, max) => max === undefined ? min - 1 : min === 0 ? 0 : 12;
-    const naturalGame = await act(pool, naturalUser, 'new', { requestId: crypto.randomUUID(), revision: 0, bet: '10' });
+    const naturalInput = { requestId: crypto.randomUUID(), revision: 0, bet: '10' };
+    const naturalGame = await act(pool, naturalUser, 'new', naturalInput);
     assert.equal(naturalGame.result, 'win');
     assert.equal(naturalGame.playerScore, 21);
-    assert.equal((await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id=$1', [naturalUser])).rows[0].balance, '110');
+    assert.equal(naturalGame.specialBlackjack, true);
+    assert.deepEqual(await act(pool, naturalUser, 'new', naturalInput), naturalGame);
+    assert.equal((await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id=$1', [naturalUser])).rows[0].balance, '120');
+    const specialMoves = (await pool.query('SELECT amount::text AS amount, reason FROM omega_movements WHERE actor_id=$1 ORDER BY id', [naturalUser])).rows;
+    assert.deepEqual(specialMoves, [{ amount: '-10', reason: 'Blackjack: apuesta' }, { amount: '30', reason: 'Blackjack: premio especial' }]);
+
+    const limitUser = crypto.randomUUID();
+    await pool.query('INSERT INTO users (id) VALUES ($1)', [limitUser]);
+    await pool.query('INSERT INTO omega_wallets (id, user_id, balance) VALUES ($1, $2, $3)', [crypto.randomUUID(), limitUser, '9223372036854775797']);
+    const atLimit = await act(pool, limitUser, 'new', { requestId: crypto.randomUUID(), revision: 0, bet: '5' });
+    assert.equal(atLimit.specialBlackjack, true);
+    assert.equal((await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id=$1', [limitUser])).rows[0].balance, '9223372036854775807');
+    await pool.query('UPDATE omega_wallets SET balance=$2 WHERE user_id=$1', [limitUser, '9223372036854775798']);
+    await assert.rejects(() => act(pool, limitUser, 'new', { requestId: crypto.randomUUID(), revision: atLimit.revision, bet: '5' }), { status: 409 });
+    assert.equal((await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id=$1', [limitUser])).rows[0].balance, '9223372036854775798');
   } finally {
     crypto.randomInt = originalRandomInt;
+  }
+
+  const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  async function dealInitial(targets, callback) {
+    const cards = ['clubs', 'diamonds', 'hearts', 'spades'].flatMap(s => ranks.map(r => ({ s, r })));
+    cards.push({ s: 'jokers', r: 'red-joker' }, { s: 'jokers', r: 'black-joker' });
+    const choices = [];
+    for (let i = cards.length - 1; i > 0; i--) {
+      const target = targets[cards.length - 1 - i];
+      const j = target ? cards.findIndex(card => card.s === target.s && card.r === target.r) : i;
+      assert.ok(j >= 0);
+      choices.push(j);
+      [cards[i], cards[j]] = [cards[j], cards[i]];
+    }
+    const original = crypto.randomInt;
+    try {
+      crypto.randomInt = (min, max) => max === undefined ? choices.shift() : max === 13 ? 12 : min;
+      return await callback();
+    } finally {
+      crypto.randomInt = original;
+    }
+  }
+  for (const [rank, dealerNatural, expectedPayout] of [['10', false, '20'], ['J', false, '30'], ['Q', false, '30'], ['K', false, '30'], ['K', true, '10']]) {
+    const user = crypto.randomUUID();
+    await pool.query('INSERT INTO users (id) VALUES ($1)', [user]);
+    await pool.query('INSERT INTO omega_wallets (id, user_id, balance) VALUES ($1, $2, 100)', [crypto.randomUUID(), user]);
+    const targets = [
+      { s: 'clubs', r: 'A' }, { s: 'spades', r: dealerNatural ? 'A' : '7' },
+      { s: 'hearts', r: rank }, { s: 'diamonds', r: dealerNatural ? 'Q' : '9' }
+    ];
+    const input = { requestId: crypto.randomUUID(), revision: 0, bet: '10' };
+    const result = await dealInitial(targets, () => act(pool, user, 'new', input));
+    assert.equal(result.result, dealerNatural ? 'tie' : 'win');
+    assert.equal(result.specialBlackjack, expectedPayout === '30');
+    assert.equal((await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id=$1', [user])).rows[0].balance, (90n + BigInt(expectedPayout)).toString());
+    const payouts = (await pool.query('SELECT amount::text AS amount FROM omega_movements WHERE actor_id=$1 AND amount > 0', [user])).rows;
+    assert.deepEqual(payouts, [{ amount: expectedPayout }]);
   }
 
   const powerUser = crypto.randomUUID();
@@ -170,6 +222,13 @@ test('PostgreSQL: regalos, apuestas, reintentos y partidas persistentes', { skip
   const replaced = await act(pool, powerUser, 'power', powerInput(0, true));
   assert.equal(replaced.player[1].r, '9');
   assert.equal(replaced.power, null);
+  const replacement21 = powerGame('clubs');
+  replacement21.deck[0].r = 'K';
+  await setPowerGame(replacement21);
+  const afterReplacement = await act(pool, powerUser, 'power', powerInput(0, true));
+  assert.equal(afterReplacement.result, 'win');
+  assert.equal(afterReplacement.specialBlackjack, false);
+  assert.equal((await pool.query('SELECT balance::text AS balance FROM omega_wallets WHERE user_id=$1', [powerUser])).rows[0].balance, '110');
   await setPowerGame(powerGame('spades'));
   const dealerChanged = await act(pool, powerUser, 'power', powerInput(0, true));
   assert.equal(dealerChanged.dealer[0].r, '9');

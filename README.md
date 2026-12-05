@@ -37,6 +37,10 @@ según lo que convenga para no pasarse de 21.
 * Si tú o la banca suman 21 con las dos cartas iniciales, la partida termina:
   gana quien lo consiga; si ambos lo consiguen, empatan. Los jokers también
   cuentan según la carta en que se hayan transformado.
+* Si ganas con un as y una J, Q o K en tus dos cartas iniciales, recibes el
+  triple de la apuesta. Los jokers transformados en esas cartas también
+  cuentan. Con as y 10 se aplica el premio normal; si la banca también tiene
+  blackjack inicial, es empate y solo recuperas la apuesta.
 * Si al pedir superas 21, pierdes. Si alcanzas 21, tu turno termina
   automáticamente y juega la banca.
 * Cuando te plantas, la banca revela su carta oculta y pide hasta alcanzar al
@@ -66,10 +70,13 @@ Si tras resolver los poderes tienes 21, la banca juega automáticamente.
 
 ## Apuestas y regalo diario
 
-La apuesta se descuenta al confirmar. Si ganas, recibes el doble de lo apostado;
-si empatas, recuperas la apuesta; si pierdes, no recibes devolución. Por ejemplo,
-con un saldo inicial de 100 y una apuesta de 10, el saldo queda en 90 al
-apostar y termina en 110 si ganas, 100 si empatas o 90 si pierdes.
+La apuesta se descuenta al confirmar. Una victoria normal paga el doble y el
+blackjack especial de as con J, Q o K paga el triple; si empatas, recuperas la
+apuesta y si pierdes no recibes devolución. Por ejemplo, con un saldo inicial
+de 100 y una apuesta de 10, el saldo queda en 90 al apostar y termina en 110
+con una victoria normal, 120 con el premio especial, 100 si empatas o 90 si
+pierdes. No se permite apostar si el premio máximo excedería el saldo que puede
+almacenar la billetera.
 
 Al consultar la cuenta con sesión activa, se acreditan automáticamente 20
 OmegaCoin una vez por cuenta y por día UTC. El saldo y los movimientos se

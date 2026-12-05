@@ -50,9 +50,12 @@ function start(game) {
   game.powers = [];
   game.diamondBonus = false;
   game.diamondResult = null;
+  game.specialBlackjack = false;
   for (let i = 0; i < 2; i++) { game.player.push(draw(game)); game.dealer.push(draw(game)); }
   if (natural(game.player) || natural(game.dealer)) {
     end(game, natural(game.player) && natural(game.dealer) ? 'tie' : natural(game.player) ? 'win' : 'loss');
+    const values = game.player.map(card => card.as || card.r);
+    game.specialBlackjack = game.result === 'win' && values.includes('A') && values.some(rank => ['J', 'Q', 'K'].includes(rank));
   } else {
     game.powers = game.player.map((card, index) => ({ card, index }))
       .filter(({ card }) => card.r === 'A' && suits.includes(card.s))
@@ -66,7 +69,8 @@ function view(game, revision) {
     playerScore: score(game.player), dealerScore: score(game.phase === 'play' ? game.dealer.slice(0, 1) : game.dealer),
     phase: game.phase, result: game.result, stats: game.stats, bet: game.bet, revision,
     power: game.powers && game.powers.length ? game.powers[0].suit : null,
-    diamondBonus: Boolean(game.diamondBonus), diamondResult: game.diamondResult || null
+    diamondBonus: Boolean(game.diamondBonus), diamondResult: game.diamondResult || null,
+    specialBlackjack: game.specialBlackjack === true
   };
 }
 function fail(status, message) {
@@ -187,7 +191,7 @@ async function act(pool, userId, action, input) {
     const wallet = await walletForUpdate(client, userId);
     if (action === 'new') {
       if (wallet.balance < bet) fail(409, 'Saldo insuficiente.');
-      if (wallet.balance + bet > maxBalance) fail(409, 'El premio máximo excedería el saldo permitido.');
+      if (wallet.balance + 2n * bet > maxBalance) fail(409, 'El premio máximo excedería el saldo permitido.');
       await move(client, wallet, userId, -bet, 'Blackjack: apuesta');
       game.bet = bet.toString();
       start(game);
@@ -221,8 +225,9 @@ async function act(pool, userId, action, input) {
     }
     if (action !== 'reset' && game.phase === 'done') {
       const wager = BigInt(game.bet);
-      const payout = game.result === 'win' ? wager * 2n : game.result === 'tie' ? wager : 0n;
-      await move(client, wallet, userId, payout, game.result === 'win' ? 'Blackjack: premio' : 'Blackjack: devolución por empate');
+      const payout = game.result === 'win' ? wager * (game.specialBlackjack === true ? 3n : 2n) : game.result === 'tie' ? wager : 0n;
+      const reason = game.result === 'win' ? (game.specialBlackjack === true ? 'Blackjack: premio especial' : 'Blackjack: premio') : 'Blackjack: devolución por empate';
+      await move(client, wallet, userId, payout, reason);
       if (game.result === 'win' && game.diamondBonus) {
         if (wallet.balance + 200n > maxBalance) game.diamondResult = 'max_balance';
         else {

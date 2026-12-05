@@ -18,7 +18,7 @@ function deal(playerFirst, playerSecond, dealerFirst, dealerSecond) {
   }
   const original = crypto.randomInt;
   try {
-    crypto.randomInt = (min, max) => max === undefined ? choices.shift() : min;
+    crypto.randomInt = (min, max) => max === undefined ? choices.shift() : max === 13 ? 12 : min;
     const game = { stats: { win: 0, loss: 0, tie: 0 } };
     start(game);
     return game;
@@ -40,6 +40,7 @@ test('solo los ases reales iniciales del jugador sin blackjack ofrecen poderes',
     const natural = deal(ace, { s: 'hearts', r: rank }, seven, nine);
     assert.equal(natural.result, 'win');
     assert.deepEqual(natural.powers, []);
+    assert.equal(natural.specialBlackjack, rank !== '10');
   }
   const dealerNatural = deal(ace, seven, dealerAce, { s: 'diamonds', r: 'K' });
   assert.equal(dealerNatural.result, 'loss');
@@ -47,4 +48,10 @@ test('solo los ases reales iniciales del jugador sin blackjack ofrecen poderes',
   const jokerAce = deal({ s: 'jokers', r: 'black-joker' }, seven, { s: 'clubs', r: '9' }, nine);
   assert.equal(jokerAce.player[0].as, 'A');
   assert.deepEqual(jokerAce.powers, []);
+  const jokerSpecial = deal({ s: 'jokers', r: 'black-joker' }, { s: 'jokers', r: 'red-joker' }, seven, nine);
+  assert.equal(jokerSpecial.result, 'win');
+  assert.equal(jokerSpecial.specialBlackjack, true);
+  const tied = deal(ace, { s: 'hearts', r: 'K' }, dealerAce, { s: 'diamonds', r: 'Q' });
+  assert.equal(tied.result, 'tie');
+  assert.equal(tied.specialBlackjack, false);
 });
