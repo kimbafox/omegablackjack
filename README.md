@@ -5,18 +5,55 @@ PostgreSQL y permite apostar OmegaCoin desde la billetera del usuario
 autenticado. No crea cuentas ni billeteras. Las partidas se guardan en la base
 de datos y se pueden continuar después de reiniciar o iniciar sesión de nuevo.
 
-## Reglas
+## Cómo jugar
 
-* La apuesta mínima es 5 OmegaCoin, en múltiplos de 5. Los botones permiten
-  sumar o restar 5 o 10; no se puede apostar más que el saldo disponible.
-* La apuesta se revisa y confirma antes de repartir y descontar el saldo. Una victoria, incluido el blackjack
-  inicial, paga el doble; un empate devuelve la apuesta y una derrota la pierde.
-* Al visitar el juego con sesión activa se acreditan automáticamente 20
-  OmegaCoin, una vez por cuenta y por día UTC.
-* El servidor controla las cartas, valida la sesión y guarda los movimientos.
-  Los cambios de saldo y la partida se registran en una única transacción; las
-  acciones repetidas con el mismo identificador no se aplican dos veces.
-  No se puede iniciar otra partida hasta terminar la partida en curso.
+1. Abre **Mi cuenta** e inicia sesión con una cuenta existente de OMEGANETICS.
+   Consulta allí tu saldo y los últimos diez movimientos.
+2. Elige una apuesta de al menos 5 OmegaCoin, en múltiplos de 5. Puedes escribir
+   el monto o usar los botones para sumar o restar 5 o 10. No puedes apostar más
+   que tu saldo disponible.
+3. Pulsa **Revisar apuesta** y comprueba el importe y el saldo restante. Pulsa
+   **Aceptar y apostar** para descontar la apuesta y repartir las cartas, o
+   **Cancelar** para volver sin apostar.
+4. Recibes dos cartas y ves una de las dos cartas de la banca. Si la partida
+   no termina con el reparto inicial, elige **Pedir +** para recibir otra carta
+   o **Plantarse** para terminar tu turno.
+5. Al terminar la partida se muestra el resultado y se actualiza tu billetera.
+   Debes terminar la partida en curso antes de hacer otra apuesta. Puedes
+   continuar una partida guardada después de volver a iniciar sesión.
+
+## Reglas del juego
+
+El objetivo es acercarse a 21 sin pasarse y superar la puntuación de la banca.
+Las cartas del 2 al 10 valen su número; J, Q y K valen 10. El as vale 11 o 1,
+según lo que convenga para no pasarse de 21.
+
+* **Red Joker:** se transforma al azar en 6, 7, 8, 9, 10, J, Q o K.
+* **Black Joker:** se transforma al azar en A, 2, 3, 4 o 5. Si es un as, vale
+  1 u 11 como cualquier otro as.
+* Si tú o la banca suman 21 con las dos cartas iniciales, la partida termina:
+  gana quien lo consiga; si ambos lo consiguen, empatan. Los jokers también
+  cuentan según la carta en que se hayan transformado.
+* Si al pedir superas 21, pierdes. Si alcanzas 21, tu turno termina
+  automáticamente y juega la banca.
+* Cuando te plantas, la banca revela su carta oculta y pide hasta alcanzar al
+  menos 17. Ganas si la banca se pasa de 21 o si tu puntuación es mayor;
+  empatas si ambas puntuaciones son iguales y, de lo contrario, pierdes.
+
+## Apuestas y regalo diario
+
+La apuesta se descuenta al confirmar. Si ganas, recibes el doble de lo apostado;
+si empatas, recuperas la apuesta; si pierdes, no recibes devolución. Por ejemplo,
+con un saldo inicial de 100 y una apuesta de 10, el saldo queda en 90 al
+apostar y termina en 110 si ganas, 100 si empatas o 90 si pierdes.
+
+Al consultar la cuenta con sesión activa, se acreditan automáticamente 20
+OmegaCoin una vez por cuenta y por día UTC. El saldo y los movimientos se
+actualizan en la billetera existente.
+
+El servidor controla las cartas, valida la sesión y guarda los movimientos.
+Los cambios de saldo y la partida se registran en una única transacción; las
+acciones repetidas con el mismo identificador no se aplican dos veces.
 
 ## Variables en Railway
 
