@@ -125,7 +125,7 @@ async function move(client, wallet, userId, amount, reason) {
   if (balance > maxBalance) fail(409, 'El saldo excedería el máximo permitido.');
   await client.query('UPDATE omega_wallets SET balance = $2, updated_at = NOW() WHERE id = $1', [wallet.id, balance.toString()]);
   await client.query(
-    'INSERT INTO omega_movements (wallet_id, amount, balance_after, reason, actor_id) VALUES ($1, $2, $3, $4, $5)',
+    'INSERT INTO omega_movements (wallet_id, amount, balance_after, reason, actor_id, created_at) VALUES ($1, $2, $3, $4, $5, clock_timestamp())',
     [wallet.id, amount.toString(), balance.toString(), reason, userId]
   );
   wallet.balance = balance;

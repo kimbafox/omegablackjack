@@ -169,7 +169,7 @@ function createAccountApi({ pool, secret, googleClientId, origin, production, ve
         const wallet = await pool.query('SELECT id, balance::text AS balance FROM omega_wallets WHERE user_id = $1', [user.id]);
         if (!wallet.rows[0]) { json(res, 404, { error: 'No existe una billetera para esta cuenta.' }); return true; }
         const moves = await pool.query(
-          'SELECT amount::text AS amount, balance_after::text AS "balanceAfter", reason, created_at AS date FROM omega_movements WHERE wallet_id = $1 ORDER BY created_at DESC LIMIT 5',
+          'SELECT amount::text AS amount, balance_after::text AS "balanceAfter", reason, created_at AS date FROM omega_movements WHERE wallet_id = $1 ORDER BY created_at DESC, id DESC LIMIT 10',
           [wallet.rows[0].id]
         );
         json(res, 200, { balance: wallet.rows[0].balance, movements: moves.rows }); return true;

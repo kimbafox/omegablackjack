@@ -8,7 +8,7 @@ de datos y se pueden continuar después de reiniciar o iniciar sesión de nuevo.
 ## Reglas
 
 * La apuesta mínima es 5 OmegaCoin, en múltiplos de 5. Los botones permiten
-  sumar o restar 5 o 10, sin superar el saldo disponible.
+  sumar o restar 5 o 10; no se puede apostar más que el saldo disponible.
 * Al repartir se descuenta la apuesta. Una victoria, incluido el blackjack
   inicial, paga el doble; un empate devuelve la apuesta y una derrota la pierde.
 * Al visitar el juego con sesión activa se acreditan automáticamente 20
@@ -65,6 +65,7 @@ el servidor del juego usa sus propias rutas de autenticación y billetera.
 * El saldo, las apuestas y los regalos se gestionan por el ID de la sesión, sin
   aceptar un ID de usuario del navegador. Los importes se devuelven como
   cadenas para preservar los valores `BIGINT`.
+* La billetera muestra los últimos diez movimientos en una lista desplazable.
 * El límite de intentos está en la memoria de cada instancia y no reemplaza
   protección contra bots y límites de tráfico en el proxy o WAF de producción.
   No se debe exponer el puerto del servicio sin protección contra abuso.

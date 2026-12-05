@@ -30,16 +30,17 @@ test('el servidor conserva el prefijo y falla sin configuración de juego', asyn
 });
 
 function account(responses) {
-  const ids = ['accountStatus', 'loginPanel', 'logout', 'wallet', 'refreshWallet', 'walletMovements', 'walletBalance'];
-  const elements = Object.fromEntries(ids.map(id => [id, {
+  const ids = ['accountStatus', 'loginPanel', 'logout', 'wallet', 'refreshWallet', 'walletMovements', 'walletBalance', 'summaryBalance'];
+  const element = () => ({
     hidden: false, disabled: false, textContent: '', children: [],
     replaceChildren() { this.children = []; },
-    append(child) { this.children.push(child); }
-  }]));
+    append(...children) { this.children.push(...children); }
+  });
+  const elements = Object.fromEntries(ids.map(id => [id, element()]));
   const calls = [];
   const context = {
     window: {}, console: { error() {} },
-    document: { getElementById: id => elements[id], createElement: () => ({ textContent: '' }) },
+    document: { getElementById: id => elements[id], createElement: element },
     fetch: async (url, options) => {
       calls.push({ url, options });
       const next = responses.shift();
@@ -62,8 +63,36 @@ test('verifica sesión antes de mostrar la billetera y trata datos como texto', 
   assert.equal(app.calls[1].options.credentials, 'same-origin');
   assert.match(app.elements.accountStatus.textContent, /20 OmegaCoin/);
   assert.equal(app.elements.walletBalance.textContent, '123');
-  assert.match(app.elements.walletMovements.children[0].textContent, /<img>/);
+  assert.equal(app.elements.walletMovements.children[0].children[0].children[0].textContent, '<img>');
+  assert.equal(app.elements.walletMovements.children[0].children[1].textContent, '-2');
+  assert.equal(app.elements.summaryBalance.textContent, '123');
   assert.equal(app.elements.wallet.hidden, false);
+});
+
+test('el historial presenta solo diez movimientos y distingue los abonos', async () => {
+  const movements = Array.from({ length: 12 }, (_, i) => ({
+    amount: String(i + 1), reason: `Movimiento ${i}`, date: '2026-01-01T00:00:00.000Z'
+  }));
+  const app = account([
+    { status: 200, body: { id: 'usuario' } },
+    { status: 200, body: { claimed: false } },
+    { status: 200, body: { balance: '100', movements } }
+  ]);
+  assert.equal(await app.load(), true);
+  assert.equal(app.elements.walletMovements.children.length, 10);
+  assert.equal(app.elements.walletMovements.children[0].children[1].textContent, '+1');
+  assert.equal(app.elements.walletMovements.children[9].children[0].children[0].textContent, 'Movimiento 9');
+});
+
+test('no muestra saldo en el encabezado si el historial es inválido', async () => {
+  const app = account([
+    { status: 200, body: { id: 'usuario' } },
+    { status: 200, body: { claimed: false } },
+    { status: 200, body: { balance: '100', movements: [{ amount: '5', reason: 'Prueba' }] } }
+  ]);
+  assert.equal(await app.load(), false);
+  assert.equal(app.elements.summaryBalance.textContent, '—');
+  assert.equal(app.elements.wallet.hidden, true);
 });
 
 test('no consulta la billetera sin sesión y muestra acceso al login', async () => {

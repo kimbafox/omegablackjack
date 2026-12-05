@@ -22,7 +22,10 @@ test('inicio, Google y billetera solo para el usuario autenticado', async t => {
       if (sql.includes('google_sub')) return { rows: users.filter(u => u.google_sub === params[0]) };
       if (sql.includes('FROM users WHERE id')) return { rows: users.filter(u => u.id === params[0] && u.session_version === params[1]) };
       if (sql.includes('FROM omega_wallets')) return { rows: [{ id: params[0], balance: params[0] === first.id ? '9007199254740993' : '5' }] };
-      if (sql.includes('FROM omega_movements')) return { rows: [{ amount: '2', balanceAfter: '5', reason: params[0], date: '2026-01-01' }] };
+      if (sql.includes('FROM omega_movements')) {
+        assert.match(sql, /ORDER BY created_at DESC, id DESC LIMIT 10/);
+        return { rows: Array.from({ length: 10 }, () => ({ amount: '2', balanceAfter: '5', reason: params[0], date: '2026-01-01' })) };
+      }
       throw new Error('Consulta inesperada');
     }
   };
@@ -53,6 +56,7 @@ test('inicio, Google y billetera solo para el usuario autenticado', async t => {
   assert.equal(response.status, 200);
   const wallet = await response.json();
   assert.equal(wallet.balance, '9007199254740993');
+  assert.equal(wallet.movements.length, 10);
   assert.equal(wallet.movements[0].reason, first.id);
 
   first.session_version++;

@@ -12,9 +12,11 @@ window.loadOmegaAccount = async function () {
   const wallet = document.getElementById('wallet');
   const refresh = document.getElementById('refreshWallet');
   const movements = document.getElementById('walletMovements');
+  const summaryBalance = document.getElementById('summaryBalance');
   login.hidden = true;
   logout.hidden = true;
   wallet.hidden = true;
+  summaryBalance.textContent = '—';
   refresh.disabled = true;
   status.textContent = 'Comprobando sesión...';
   try {
@@ -68,19 +70,34 @@ window.loadOmegaAccount = async function () {
       throw new Error('La respuesta de la billetera no tiene el formato esperado.');
     }
     document.getElementById('walletBalance').textContent = String(data.balance);
+    summaryBalance.textContent = String(data.balance);
     movements.replaceChildren();
     if (!data.movements.length) {
       const item = document.createElement('li');
       item.textContent = 'Sin movimientos.';
       movements.append(item);
     }
-    for (const movement of data.movements) {
+    for (const movement of data.movements.slice(0, 10)) {
       if (!movement || !validAmount(movement.amount) ||
           typeof movement.reason !== 'string' || typeof movement.date !== 'string') {
         throw new Error('La respuesta de movimientos no tiene el formato esperado.');
       }
       const item = document.createElement('li');
-      item.textContent = `${movement.date} — ${movement.amount} — ${movement.reason}`;
+      const description = document.createElement('span');
+      description.className = 'movement-description';
+      const reason = document.createElement('span');
+      reason.className = 'movement-reason';
+      reason.textContent = movement.reason;
+      const date = document.createElement('time');
+      date.dateTime = movement.date;
+      const parsed = new Date(movement.date);
+      date.textContent = Number.isNaN(parsed.getTime()) ? movement.date : parsed.toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' });
+      description.append(reason, date);
+      const amount = document.createElement('strong');
+      const positive = BigInt(movement.amount) > 0n;
+      amount.className = positive ? 'movement-amount credit' : 'movement-amount debit';
+      amount.textContent = (positive ? '+' : '') + String(movement.amount);
+      item.append(description, amount);
       movements.append(item);
     }
     status.textContent = dailyWarning || (daily.claimed ? '¡Recibiste 20 OmegaCoin de regalo diario!' : 'Sesión activa.');
@@ -88,6 +105,7 @@ window.loadOmegaAccount = async function () {
     return true;
   } catch (error) {
     console.error('Error al consultar la cuenta:', error);
+    summaryBalance.textContent = '—';
     status.textContent = error instanceof Error ? error.message : 'Error al consultar la cuenta.';
     return false;
   } finally {

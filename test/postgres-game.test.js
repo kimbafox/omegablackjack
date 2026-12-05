@@ -2,8 +2,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const http = require('node:http');
+const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
 const { initialize, claimDaily, act } = require('../backend/game');
+const { createAccountApi } = require('../backend/account');
 
 test('PostgreSQL: regalos, apuestas, reintentos y partidas persistentes', { skip: !process.env.TEST_DATABASE_URL }, async t => {
   const url = new URL(process.env.TEST_DATABASE_URL);
@@ -20,7 +23,7 @@ test('PostgreSQL: regalos, apuestas, reintentos y partidas persistentes', { skip
     await admin.end();
   });
   await pool.query(`
-    CREATE TABLE users (id UUID PRIMARY KEY);
+    CREATE TABLE users (id UUID PRIMARY KEY, nickname TEXT NOT NULL DEFAULT '', session_version INTEGER NOT NULL DEFAULT 0, is_active BOOLEAN NOT NULL DEFAULT TRUE);
     CREATE TABLE omega_wallets (
       id UUID PRIMARY KEY, user_id UUID UNIQUE NOT NULL REFERENCES users(id),
       balance BIGINT NOT NULL CHECK (balance >= 0), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -118,4 +121,28 @@ test('PostgreSQL: regalos, apuestas, reintentos y partidas persistentes', { skip
   } finally {
     crypto.randomInt = originalRandomInt;
   }
+
+  const historyUser = crypto.randomUUID(), historyWallet = crypto.randomUUID();
+  await pool.query('INSERT INTO users (id) VALUES ($1)', [historyUser]);
+  await pool.query('INSERT INTO omega_wallets (id, user_id, balance) VALUES ($1, $2, 20)', [historyWallet, historyUser]);
+  for (let i = 0; i < 12; i++) {
+    await pool.query(
+      "INSERT INTO omega_movements (wallet_id, amount, balance_after, reason, actor_id, created_at) VALUES ($1, 1, 20, $2, $3, '2026-01-01T00:00:00Z'::timestamptz + $4::int * interval '1 second')",
+      [historyWallet, `Movimiento ${i}`, historyUser, i]
+    );
+  }
+  const secret = 'x'.repeat(48);
+  const api = createAccountApi({ pool, secret, googleClientId: 'test', origin: 'https://test.example', production: false });
+  const server = http.createServer((req, res) => api(req, res, '/api/profile/wallet'));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const token = jwt.sign({ sv: 0 }, secret, { algorithm: 'HS256', subject: historyUser, issuer: 'blackjack', audience: 'blackjack', expiresIn: 60 });
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/profile/wallet`, {
+    headers: { cookie: `blackjack_session=${token}` }
+  });
+  assert.equal(response.status, 200);
+  const history = (await response.json()).movements;
+  assert.equal(history.length, 10);
+  assert.equal(history[0].reason, 'Movimiento 11');
+  assert.equal(history[9].reason, 'Movimiento 2');
 });
