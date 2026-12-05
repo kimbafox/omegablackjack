@@ -9,15 +9,14 @@ de datos y se pueden continuar después de reiniciar o iniciar sesión de nuevo.
 
 * La apuesta mínima es 5 OmegaCoin, en múltiplos de 5. Los botones permiten
   sumar o restar 5 o 10; no se puede apostar más que el saldo disponible.
-* Al repartir se descuenta la apuesta. Una victoria, incluido el blackjack
+* La apuesta se revisa y confirma antes de repartir y descontar el saldo. Una victoria, incluido el blackjack
   inicial, paga el doble; un empate devuelve la apuesta y una derrota la pierde.
 * Al visitar el juego con sesión activa se acreditan automáticamente 20
   OmegaCoin, una vez por cuenta y por día UTC.
 * El servidor controla las cartas, valida la sesión y guarda los movimientos.
   Los cambios de saldo y la partida se registran en una única transacción; las
   acciones repetidas con el mismo identificador no se aplican dos veces.
-  No se puede iniciar otra partida ni reiniciar las estadísticas hasta
-  terminar la partida en curso.
+  No se puede iniciar otra partida hasta terminar la partida en curso.
 
 ## Variables en Railway
 

@@ -57,6 +57,23 @@ body:before{content:'';position:fixed;inset:-8px;z-index:-1;pointer-events:none;
 .bet-controls #minus5,.bet-controls #minus10{background:#e95065;color:#fff;text-shadow:1px 1px #000}
 .bet-current{padding:8px 10px;background:#17121e;border:2px solid #000;font-size:14px}
 .bet-hint{flex-basis:100%;margin:2px 0 0;text-align:center;color:#fff7df;font-size:14px}
+.bet-dialog{width:min(440px,calc(100% - 32px));max-height:calc(100% - 32px);padding:0;border:4px solid #000;background:#2d2337;color:#fff7df;box-shadow:8px 8px #000}
+.bet-dialog::backdrop{background:#0b0810d9}
+.bet-dialog-header{padding:18px 22px;background:#a83245;border-bottom:4px solid #000}
+.bet-dialog-header small{color:#fff7df;font-weight:bold;letter-spacing:1px}
+.bet-dialog-header h2{margin:6px 0 0;color:#ffff00;font-size:26px;text-shadow:2px 2px #000}
+.bet-dialog-body{padding:22px}
+.bet-dialog-amount{text-align:center;background:#17121e;border:3px solid #000;padding:18px;overflow-wrap:anywhere}
+.bet-dialog-amount span{display:block;color:#d7c8de;font-size:13px;font-weight:bold}
+.bet-dialog-amount strong{display:block;margin:6px 0;color:#ffff00;font-size:34px}
+.bet-dialog-balance{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #ffffff30;font-size:14px}
+.bet-dialog-balance strong{text-align:right;overflow-wrap:anywhere}
+.bet-dialog-note{color:#e8d9ed;line-height:1.5;font-size:14px}
+.bet-dialog-error{color:#ff8798;font-weight:bold}
+.bet-dialog-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+.bet-dialog-actions button{flex:1;padding:12px 14px;font-size:15px}
+.bet-dialog-actions #cancelBet{background:#fff7df;color:#17121e;text-shadow:none}
+.bet-dialog-actions #confirmBet{background:#7ce2aa;color:#17121e;text-shadow:none}
 button:focus-visible,input:focus-visible,summary:focus-visible,.movement-list:focus-visible{outline:3px solid #7ce2aa;outline-offset:3px}
 @media(max-width:600px){.account-panel{margin:12px}.account-panel summary{padding:12px;gap:9px}.account-mark{width:36px;height:36px;font-size:20px}.account-heading strong{font-size:17px}.account-heading small{font-size:11px}.account-summary-balance strong{font-size:16px}.account-body{padding:14px}.login-form{grid-template-columns:1fr}.bet-controls{padding:14px}.bet-controls input{width:110px}.bet-controls button{min-width:48px}}
 .table-container{margin-top:210px}
@@ -97,7 +114,6 @@ button:focus-visible,input:focus-visible,summary:focus-visible,.movement-list:fo
 <main>
 <header>
 <div><small>EST. 21 / MESA DE DUELO</small><h1>BLACKJACK: JOKER CLASH</h1></div>
-<div class="tag">¡MODO CÓMIC!</div>
 </header>
 <div class="stats">
 <span>Victorias <b id="wins">0</b></span>
@@ -140,11 +156,21 @@ button:focus-visible,input:focus-visible,summary:focus-visible,.movement-list:fo
 <p id="betHint" class="bet-hint" role="status">Inicia sesión para apostar.</p>
 </div>
 <div class="actions">
-<button id="new" disabled>REPARTIR</button>
+<button id="new" disabled>REVISAR APUESTA</button>
 <button id="hit" disabled>PEDIR +</button>
 <button id="stand" disabled>PLANTARSE</button>
-<button id="reset" disabled>REINICIAR</button>
 </div>
+<dialog id="betDialog" class="bet-dialog" aria-labelledby="betDialogTitle" aria-describedby="betDialogNote">
+<div class="bet-dialog-header"><small>BLACKJACK · JOKER CLASH</small><h2 id="betDialogTitle">CONFIRMA TU APUESTA</h2></div>
+<div class="bet-dialog-body">
+<div class="bet-dialog-amount"><span>VAS A APOSTAR</span><strong id="confirmAmount"></strong><span>OMEGACOIN</span></div>
+<div class="bet-dialog-balance"><span>Saldo disponible</span><strong id="confirmBalance"></strong></div>
+<div class="bet-dialog-balance"><span>Saldo tras apostar</span><strong id="confirmRemaining"></strong></div>
+<p id="betDialogNote" class="bet-dialog-note">Al aceptar se descontará esta apuesta. Si ganas, recibirás el doble; si empatas, se te devolverá.</p>
+<p id="betConfirmError" class="bet-dialog-error" role="alert" hidden></p>
+<div class="bet-dialog-actions"><button id="cancelBet" type="button" autofocus>Cancelar</button><button id="confirmBet" type="button">ACEPTAR Y APOSTAR</button></div>
+</div>
+</dialog>
 <section class="rules">
 <div class="panel"><h2>RED JOKER</h2><p>Se transforma aleatoriamente en 6, 7, 8, 9, 10, J, Q o K.</p></div>
 <div class="panel"><h2>BLACK JOKER</h2><p>Se transforma en A, 2, 3, 4 o 5. El as vale 1 u 11.</p></div>
@@ -171,15 +197,44 @@ function stakeIssue(){
 function controls(){
   const locked=!accountReady||busy||revision===null;
   for(const id of ['hit','stand'])$(id).disabled=locked||phase!=='play';
-  for(const id of ['reset','bet','minus10','minus5','plus5','plus10'])$(id).disabled=locked||phase==='play';
+  for(const id of ['bet','minus10','minus5','plus5','plus10'])$(id).disabled=locked||phase==='play';
   const issue=accountReady&&phase!=='play'?stakeIssue():'';
   $('new').disabled=locked||phase==='play'||Boolean(issue);
   $('betHint').textContent=!accountReady?'Inicia sesión o actualiza tu cuenta para apostar.':phase==='play'?'Termina la partida para hacer otra apuesta.':issue||'Mínimo 5 OmegaCoin · apuesta en múltiplos de 5.';
 }
 function updateCrupier(){if(phase==='play'){$('crupier-img').src='/blackjack/assets/Crupier_barajando.gif'}else{$('crupier-img').src='/blackjack/assets/Crupierneutral.gif'}}
-async function act(a){if(busy||!accountReady)return;if(a==='new'){const issue=stakeIssue();if(issue){$('message').textContent=issue;return}}busy=true;controls();try{const input=a==='state'?{}:{requestId:crypto.randomUUID(),revision,...(a==='new'?{bet:$('bet').value}:{})};let response=await fetch('/blackjack/api/game?action='+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});let g=await response.json();if(!response.ok)throw Error(g.error||'No se pudo procesar la partida.');phase=g.phase;revision=g.revision;updateCrupier();if(a==='new'){$('player').replaceChildren();$('dealer').replaceChildren();hideCardPreview()}hand('player',g.player);hand('dealer',g.dealer);$('ps').textContent=g.playerScore??'—';$('ds').textContent=g.dealerScore??'—';$('wins').textContent=g.stats.win;$('losses').textContent=g.stats.loss;$('ties').textContent=g.stats.tie;$('currentBet').textContent=g.bet??'—';let m=$('message');m.textContent=phase==='idle'?'¡Comienza el duelo!':phase==='play'?'¡Tu turno!':({win:'¡VICTORIA!',loss:g.playerScore>21?'¡TE PASASTE DE 21!':'¡LA BANCA GANA!',tie:'¡EMPATE!'})[g.result];m.classList.remove('flash');void m.offsetWidth;m.classList.add('flash');if(a!=='state')accountReady=await window.loadOmegaAccount();}catch(e){revision=null;$('message').textContent=(e instanceof Error?e.message:'No se pudo conectar.')+' Actualiza la cuenta para continuar.'}finally{busy=false;controls()}}
-for(let id of ['new','hit','stand','reset'])$(id).onclick=()=>act(id);
+async function act(a,confirmedBet){if(busy||!accountReady)return;if(a==='new'){const issue=stakeIssue();if(issue||confirmedBet!==$('bet').value){$('message').textContent=issue||'Revisa y confirma la apuesta.';return}}busy=true;controls();try{const input=a==='state'?{}:{requestId:crypto.randomUUID(),revision,...(a==='new'?{bet:confirmedBet}:{})};let response=await fetch('/blackjack/api/game?action='+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});let g=await response.json();if(!response.ok)throw Error(g.error||'No se pudo procesar la partida.');phase=g.phase;revision=g.revision;updateCrupier();if(a==='new'){$('player').replaceChildren();$('dealer').replaceChildren();hideCardPreview()}hand('player',g.player);hand('dealer',g.dealer);$('ps').textContent=g.playerScore??'—';$('ds').textContent=g.dealerScore??'—';$('wins').textContent=g.stats.win;$('losses').textContent=g.stats.loss;$('ties').textContent=g.stats.tie;$('currentBet').textContent=g.bet??'—';let m=$('message');m.textContent=phase==='idle'?'¡Comienza el duelo!':phase==='play'?'¡Tu turno!':({win:'¡VICTORIA!',loss:g.playerScore>21?'¡TE PASASTE DE 21!':'¡LA BANCA GANA!',tie:'¡EMPATE!'})[g.result];m.classList.remove('flash');void m.offsetWidth;m.classList.add('flash');if(a!=='state')accountReady=await window.loadOmegaAccount();}catch(e){revision=null;$('message').textContent=(e instanceof Error?e.message:'No se pudo conectar.')+' Actualiza la cuenta para continuar.'}finally{busy=false;controls()}}
+for(let id of ['hit','stand'])$(id).onclick=()=>act(id);
 let accountReady=false;
+let pendingBet=null;
+$('new').onclick=()=>{
+  if($('new').disabled||$('betDialog').open)return;
+  const issue=stakeIssue();
+  if(issue){$('message').textContent=issue;return}
+  const amount=$('bet').value,balance=$('walletBalance').textContent;
+  pendingBet={amount,balance,revision};
+  $('confirmAmount').textContent=amount;
+  $('confirmBalance').textContent=balance+' OmegaCoin';
+  $('confirmRemaining').textContent=String(BigInt(balance)-BigInt(amount))+' OmegaCoin';
+  $('betConfirmError').hidden=true;
+  $('confirmBet').disabled=false;
+  $('betDialog').showModal();
+};
+$('cancelBet').onclick=()=>$('betDialog').close();
+$('betDialog').addEventListener('close',()=>{pendingBet=null});
+$('confirmBet').onclick=()=>{
+  const pending=pendingBet;
+  const issue=stakeIssue();
+  if(!pending||!accountReady||busy||revision===null||phase==='play'||revision!==pending.revision||$('bet').value!==pending.amount||$('walletBalance').textContent!==pending.balance||issue){
+    $('betConfirmError').textContent=issue||'La cuenta o la partida cambiaron. Cierra esta ventana y revisa la apuesta.';
+    $('betConfirmError').hidden=false;
+    $('confirmBet').disabled=true;
+    return;
+  }
+  pendingBet=null;
+  $('betDialog').close();
+  act('new',pending.amount);
+};
 async function refreshAccount(){accountReady=false;revision=null;controls();accountReady=await window.loadOmegaAccount();if(accountReady)await act('state');else{phase='idle';updateCrupier();$('player').replaceChildren();$('dealer').replaceChildren();$('currentBet').textContent='—';$('ps').textContent='—';$('ds').textContent='—';for(const id of ['wins','losses','ties'])$(id).textContent='0';hideCardPreview()}controls()}
 $('refreshWallet').onclick=refreshAccount;
 window.initOmegaLogin(refreshAccount);
