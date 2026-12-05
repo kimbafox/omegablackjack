@@ -47,9 +47,16 @@ function start(game) {
   game.dealer = [];
   game.phase = 'play';
   game.result = null;
+  game.powers = [];
+  game.diamondBonus = false;
+  game.diamondResult = null;
   for (let i = 0; i < 2; i++) { game.player.push(draw(game)); game.dealer.push(draw(game)); }
   if (natural(game.player) || natural(game.dealer)) {
     end(game, natural(game.player) && natural(game.dealer) ? 'tie' : natural(game.player) ? 'win' : 'loss');
+  } else {
+    game.powers = game.player.map((card, index) => ({ card, index }))
+      .filter(({ card }) => card.r === 'A' && suits.includes(card.s))
+      .map(({ card, index }) => ({ suit: card.s, index }));
   }
 }
 function view(game, revision) {
@@ -57,7 +64,9 @@ function view(game, revision) {
   return {
     player: game.player, dealer: game.phase === 'play' ? [game.dealer[0], { hidden: true }] : game.dealer,
     playerScore: score(game.player), dealerScore: score(game.phase === 'play' ? game.dealer.slice(0, 1) : game.dealer),
-    phase: game.phase, result: game.result, stats: game.stats, bet: game.bet, revision
+    phase: game.phase, result: game.result, stats: game.stats, bet: game.bet, revision,
+    power: game.powers && game.powers.length ? game.powers[0].suit : null,
+    diamondBonus: Boolean(game.diamondBonus), diamondResult: game.diamondResult || null
   };
 }
 function fail(status, message) {
@@ -90,6 +99,15 @@ async function initialize(pool) {
       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, reward_day DATE NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (user_id, reward_day)
     )`);
+    await client.query(`CREATE TABLE IF NOT EXISTS blackjack_ace_rewards (
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, reward_day DATE NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (user_id, reward_day)
+    )`);
+    await client.query(`CREATE TABLE IF NOT EXISTS blackjack_sessions (
+      id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TIMESTAMPTZ NOT NULL
+    )`);
+    await client.query('CREATE INDEX IF NOT EXISTS blackjack_sessions_user_expiry ON blackjack_sessions (user_id, expires_at)');
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -142,18 +160,19 @@ async function claimDaily(pool, userId) {
   });
 }
 async function act(pool, userId, action, input) {
-  if (!['state', 'new', 'hit', 'stand', 'reset'].includes(action)) fail(400, 'Acción inválida.');
+  if (!['state', 'new', 'hit', 'stand', 'reset', 'power'].includes(action)) fail(400, 'Acción inválida.');
   if (action !== 'state' && (!uuid.test(input.requestId || '') || !Number.isInteger(input.revision) || input.revision < 0)) {
     fail(400, 'Identificador o revisión inválidos.');
   }
   const bet = action === 'new' ? stake(input.bet) : null;
+  if (action === 'power' && typeof input.accept !== 'boolean') fail(400, 'Indica si aceptas el poder.');
   return transaction(pool, async client => {
     const initial = { phase: 'idle', stats: { win: 0, loss: 0, tie: 0 } };
     await client.query('INSERT INTO blackjack_games (user_id, state) VALUES ($1, $2::jsonb) ON CONFLICT DO NOTHING', [userId, JSON.stringify(initial)]);
     const row = (await client.query('SELECT state, revision FROM blackjack_games WHERE user_id = $1 FOR UPDATE', [userId])).rows[0];
     const game = row.state;
     if (action === 'state') return view(game, row.revision);
-    const fingerprint = JSON.stringify([action, input.revision, bet === null ? null : bet.toString()]);
+    const fingerprint = JSON.stringify([action, input.revision, bet === null ? null : bet.toString(), ...(action === 'power' ? [input.accept] : [])]);
     const previous = await client.query('SELECT fingerprint FROM blackjack_actions WHERE user_id = $1 AND request_id = $2', [userId, input.requestId]);
     if (previous.rows[0]) {
       if (previous.rows[0].fingerprint !== fingerprint) fail(409, 'Identificador de acción reutilizado.');
@@ -162,6 +181,8 @@ async function act(pool, userId, action, input) {
     if (row.revision !== input.revision) fail(409, 'La partida cambió en otra ventana. Actualiza el estado.');
     if (action === 'new' && game.phase === 'play') fail(409, 'Termina la partida actual antes de apostar.');
     if (['hit', 'stand'].includes(action) && game.phase !== 'play') fail(409, 'No hay una partida activa.');
+    if (['hit', 'stand'].includes(action) && game.powers && game.powers.length) fail(409, 'Decide primero si quieres usar el poder del as.');
+    if (action === 'power' && (game.phase !== 'play' || !game.powers || !game.powers.length)) fail(409, 'No hay un poder pendiente.');
     if (action === 'reset' && game.phase === 'play') fail(409, 'Termina la partida actual antes de reiniciar.');
     const wallet = await walletForUpdate(client, userId);
     if (action === 'new') {
@@ -175,6 +196,22 @@ async function act(pool, userId, action, input) {
       if (score(game.player) > 21) end(game, 'loss');
       else if (score(game.player) === 21) stand(game);
     } else if (action === 'stand') stand(game);
+    else if (action === 'power') {
+      const power = game.powers.shift();
+      if (input.accept) {
+        if (power.suit === 'clubs') game.player[1] = draw(game);
+        else if (power.suit === 'spades') game.dealer[0] = draw(game);
+        else if (power.suit === 'hearts') {
+          const extra = BigInt(game.bet);
+          if (wallet.balance < extra) fail(409, 'Saldo insuficiente para duplicar la apuesta.');
+          if (wallet.balance + 3n * extra > maxBalance) fail(409, 'El premio máximo excedería el saldo permitido.');
+          await move(client, wallet, userId, -extra, 'Blackjack: apuesta duplicada');
+          game.bet = (extra * 2n).toString();
+        } else if (power.suit === 'diamonds') game.diamondBonus = true;
+      }
+      game.powers = game.powers.filter(({ suit, index }) => game.player[index].r === 'A' && game.player[index].s === suit);
+      if (!game.powers.length && score(game.player) === 21) stand(game);
+    }
     else {
       game.phase = 'idle';
       game.stats = { win: 0, loss: 0, tie: 0 };
@@ -186,6 +223,19 @@ async function act(pool, userId, action, input) {
       const wager = BigInt(game.bet);
       const payout = game.result === 'win' ? wager * 2n : game.result === 'tie' ? wager : 0n;
       await move(client, wallet, userId, payout, game.result === 'win' ? 'Blackjack: premio' : 'Blackjack: devolución por empate');
+      if (game.result === 'win' && game.diamondBonus) {
+        if (wallet.balance + 200n > maxBalance) game.diamondResult = 'max_balance';
+        else {
+          const reward = await client.query(
+            "INSERT INTO blackjack_ace_rewards (user_id, reward_day) VALUES ($1, (NOW() AT TIME ZONE 'UTC')::date) ON CONFLICT DO NOTHING RETURNING user_id",
+            [userId]
+          );
+          if (reward.rowCount) {
+            await move(client, wallet, userId, 200n, 'Blackjack: premio as de diamantes');
+            game.diamondResult = 'awarded';
+          } else game.diamondResult = 'already_claimed';
+        }
+      }
     }
     const revision = row.revision + 1;
     await client.query('UPDATE blackjack_games SET state = $2::jsonb, revision = $3, updated_at = NOW() WHERE user_id = $1', [userId, JSON.stringify(game), revision]);

@@ -66,13 +66,17 @@ function createAccountApi({ pool, secret, googleClientId, origin, production, ve
       const error = new Error('JSON inválido.'); error.status = 400; throw error;
     }
   }
-  function startSession(res, user) {
-    const token = jwt.sign({ sv: user.session_version }, secret, {
-      algorithm: 'HS256', subject: user.id, issuer: 'blackjack', audience: 'blackjack', expiresIn: sessionSeconds
+  async function startSession(res, user) {
+    const id = crypto.randomUUID();
+    const expires = Math.floor(Date.now() / 1000) + sessionSeconds;
+    const token = jwt.sign({ sv: user.session_version, exp: expires }, secret, {
+      algorithm: 'HS256', subject: user.id, issuer: 'blackjack', audience: 'blackjack', jwtid: id
     });
+    await pool.query('DELETE FROM blackjack_sessions WHERE user_id = $1 AND expires_at <= NOW()', [user.id]);
+    await pool.query('INSERT INTO blackjack_sessions (id, user_id, expires_at) VALUES ($1, $2, $3)', [id, user.id, new Date(expires * 1000)]);
     res.setHeader('Set-Cookie', cookie(token, sessionSeconds));
   }
-  async function currentUser(req) {
+  function sessionPayload(req) {
     const parts = (req.headers.cookie || '').split(';');
     const matches = parts.map(part => part.trim()).filter(part => part.startsWith(cookieName + '='));
     if (matches.length !== 1) return null;
@@ -85,10 +89,16 @@ function createAccountApi({ pool, secret, googleClientId, origin, production, ve
       if (error instanceof jwt.JsonWebTokenError) return null;
       throw error;
     }
-    if (!payload || !uuid.test(payload.sub || '') || !Number.isInteger(payload.sv)) return null;
+    if (!payload || !uuid.test(payload.sub || '') || !uuid.test(payload.jti || '') || !Number.isInteger(payload.sv)) return null;
+    return payload;
+  }
+  async function currentUser(req) {
+    const payload = sessionPayload(req);
+    if (!payload) return null;
     const result = await pool.query(
-      'SELECT id, nickname, session_version FROM users WHERE id = $1 AND is_active = TRUE AND session_version = $2',
-      [payload.sub, payload.sv]
+      `SELECT id, nickname, session_version FROM users WHERE id = $1 AND is_active = TRUE AND session_version = $2
+       AND EXISTS (SELECT 1 FROM blackjack_sessions WHERE id = $3 AND user_id = $1 AND expires_at > NOW())`,
+      [payload.sub, payload.sv, payload.jti]
     );
     return result.rows[0] || null;
   }
@@ -153,10 +163,12 @@ function createAccountApi({ pool, secret, googleClientId, origin, production, ve
           user = result.rows[0];
           if (!user) { json(res, 401, { error: 'Esta cuenta de Google no está vinculada a OMEGANETICS.' }); return true; }
         }
-        startSession(res, user);
+        await startSession(res, user);
         json(res, 200, { user: { id: user.id, nickname: user.nickname } }); return true;
       }
       if (route === '/api/auth/logout' && req.method === 'POST') {
+        const payload = sessionPayload(req);
+        if (payload) await pool.query('DELETE FROM blackjack_sessions WHERE id = $1 AND user_id = $2', [payload.jti, payload.sub]);
         res.setHeader('Set-Cookie', cookie('', 0));
         json(res, 200, { ok: true }); return true;
       }

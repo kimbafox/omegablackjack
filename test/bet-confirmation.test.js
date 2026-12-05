@@ -23,6 +23,7 @@ test('la apuesta solo se envía al confirmar el importe revisado', async () => {
         replaceChildren() { this.children = []; },
         append(child) { this.children.push(child); }
       });
+
     }
     return elements.get(id);
   }
@@ -81,4 +82,59 @@ test('la apuesta solo se envía al confirmar el importe revisado', async () => {
   const requests = calls.filter(call => call.url.endsWith('action=new'));
   assert.equal(requests.length, 1);
   assert.equal(JSON.parse(requests[0].options.body).bet, '10');
+});
+
+test('el joker se revela tras ocho segundos y el poder exige una decisión', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'utf8');
+  const script = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+  const elements = new Map(), timers = [], calls = [];
+  function makeElement() {
+    const classes = new Set();
+    return {
+      value: '5', textContent: '', disabled: false, hidden: false, children: [], style: {}, dataset: {},
+      classList: { add: value => classes.add(value), remove: value => classes.delete(value), contains: value => classes.has(value), toggle() {} },
+      addEventListener() {},
+      replaceChildren() { this.children = []; },
+      append(child) { this.children.push(child); }
+    };
+  }
+  function element(id) {
+    if (!elements.has(id)) elements.set(id, makeElement());
+    return elements.get(id);
+  }
+  const context = {
+    window: { initOmegaLogin() {}, async loadOmegaAccount() { element('walletBalance').textContent = '90'; return true; } },
+    document: { getElementById: element, createElement: makeElement },
+    crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
+    setTimeout(callback, delay) { timers.push({ callback, delay }); },
+    fetch: async (url, options) => {
+      if (url.endsWith('/assets')) return { ok: true, json: async () => ({}) };
+      const action = new URL(url, 'http://localhost').searchParams.get('action');
+      calls.push({ action, options });
+      return { ok: true, json: async () => ({
+        phase: 'play', player: [{ s: 'hearts', r: 'A' }, { s: 'jokers', r: 'red-joker', as: '7' }],
+        dealer: [{ s: 'clubs', r: '10' }, { hidden: true }], playerScore: 18, dealerScore: 10,
+        stats: { win: 0, loss: 0, tie: 0 }, revision: action === 'power' ? 2 : 1,
+        bet: '10', power: action === 'power' ? null : 'hearts'
+      }) };
+    }
+  };
+  vm.runInNewContext(script, context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].delay, 8000);
+  const joker = element('player').children[1];
+  assert.equal(joker.children[joker.children.length - 1].textContent, '...');
+  assert.equal(element('ps').textContent, '...');
+  assert.equal(element('hit').disabled, true);
+  timers[0].callback();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(joker.children[joker.children.length - 1].textContent, '¡7!');
+  assert.equal(element('powerPanel').hidden, false);
+  assert.equal(element('hit').disabled, true);
+  element('powerNo').onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(JSON.parse(calls.find(call => call.action === 'power').options.body).accept, false);
+  assert.equal(element('powerPanel').hidden, true);
+  assert.equal(element('hit').disabled, false);
 });

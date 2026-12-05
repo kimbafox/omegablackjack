@@ -19,6 +19,15 @@ test('el servidor conserva el prefijo y falla sin configuración de juego', asyn
   assert.equal(response.url, `${base}/blackjack/`);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  const previous = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'production';
+    const secure = await fetch(`${base}/blackjack/`);
+    assert.equal(secure.headers.get('strict-transport-security'), 'max-age=31536000');
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
   response = await fetch(`${base}/api/profile/wallet`);
   assert.equal(response.status, 503);
   response = await fetch(`${base}/blackjack/api/game?action=new`, { method: 'POST' });

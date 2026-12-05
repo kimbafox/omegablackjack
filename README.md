@@ -31,6 +31,8 @@ según lo que convenga para no pasarse de 21.
 * **Red Joker:** se transforma al azar en 6, 7, 8, 9, 10, J, Q o K.
 * **Black Joker:** se transforma al azar en A, 2, 3, 4 o 5. Si es un as, vale
   1 u 11 como cualquier otro as.
+* Al aparecer un joker visible, su valor se revela tras una animación de
+  8 segundos. El valor lo decide el servidor.
 * Si tú o la banca suman 21 con las dos cartas iniciales, la partida termina:
   gana quien lo consiga; si ambos lo consiguen, empatan. Los jokers también
   cuentan según la carta en que se hayan transformado.
@@ -39,6 +41,26 @@ según lo que convenga para no pasarse de 21.
 * Cuando te plantas, la banca revela su carta oculta y pide hasta alcanzar al
   menos 17. Ganas si la banca se pasa de 21 o si tu puntuación es mayor;
   empatas si ambas puntuaciones son iguales y, de lo contrario, pierdes.
+
+### Poderes de los ases
+
+Si recibes un as real entre tus dos cartas iniciales, puedes aceptar o rechazar
+su poder antes de continuar. No se activan los poderes si tú o la banca tienen
+blackjack inicial. Los ases de la banca y los jokers transformados en as no
+tienen poder.
+
+* **Tréboles:** reemplaza tu segunda carta por otra aleatoria, incluso si esa
+  carta es el propio as.
+* **Corazones:** duplica tu apuesta descontando de tu saldo un importe igual al
+  ya apostado. Necesitas saldo suficiente para aceptar.
+* **Espadas:** reemplaza la primera carta de la banca por otra aleatoria.
+* **Diamantes:** activa un premio adicional de 200 OmegaCoin, que solo se
+  acredita si ganas y como máximo una vez por cuenta y día UTC. Si se alcanzó
+  el saldo máximo permitido, el premio no se acredita.
+
+Si recibes dos ases, decides sobre ellos en el orden en que aparecieron. Si una
+sustitución elimina un as cuyo poder aún no se ha ofrecido, ese poder se pierde.
+Si tras resolver los poderes tienes 21, la banca juega automáticamente.
 
 ## Apuestas y regalo diario
 
@@ -80,9 +102,10 @@ una conexión privada o TLS verificada según la configuración de Railway. Es
 recomendable limitar los permisos de la cuenta de base de datos a las consultas
 de usuarios, actualización de billeteras e inserción de movimientos necesarios.
 Estas tablas y la columna `users.session_version` deben existir. Al arrancar,
-el juego crea automáticamente `blackjack_games`, `blackjack_actions` y
-`blackjack_daily_rewards`; la cuenta debe tener permiso `CREATE` en el esquema
-correspondiente. Si no puede crear las tablas, el servicio no arrancará.
+el juego crea automáticamente `blackjack_games`, `blackjack_actions`,
+`blackjack_daily_rewards`, `blackjack_ace_rewards` y `blackjack_sessions`;
+la cuenta debe tener permiso `CREATE` en el esquema correspondiente. Si no puede
+crear las tablas y su índice, el servicio no arrancará.
 Los archivos copiados del backend de OMEGANETICS no se arrancan por separado;
 el servidor del juego usa sus propias rutas de autenticación y billetera.
 
@@ -96,8 +119,12 @@ el servidor del juego usa sus propias rutas de autenticación y billetera.
 * El juego emite su propia cookie `HttpOnly`, `Secure` y `SameSite=Strict`;
   no copia la sesión del otro sitio. La sesión dura 30 minutos y valida en cada
   consulta que la cuenta siga activa y su `session_version` no haya cambiado.
-  Cerrar sesión elimina la cookie del navegador; un token robado previamente
-  sigue válido como máximo hasta su vencimiento o el cambio de `session_version`.
+  Cada sesión se registra en la base de datos. Cerrar sesión revoca esa sesión
+  en el servidor y elimina la cookie, sin cerrar otras sesiones. Las
+  solicitudes que ya se estén procesando pueden terminar. Al desplegar este
+  cambio, las sesiones anteriores dejarán de funcionar y será necesario iniciar
+  sesión de nuevo. Las sesiones caducadas de un usuario se eliminan al volver a
+  iniciar sesión.
 * El saldo, las apuestas y los regalos se gestionan por el ID de la sesión, sin
   aceptar un ID de usuario del navegador. Los importes se devuelven como
   cadenas para preservar los valores `BIGINT`.
@@ -105,8 +132,12 @@ el servidor del juego usa sus propias rutas de autenticación y billetera.
 * El límite de intentos está en la memoria de cada instancia y no reemplaza
   protección contra bots y límites de tráfico en el proxy o WAF de producción.
   No se debe exponer el puerto del servicio sin protección contra abuso.
+* En producción se envía HSTS para que los navegadores utilicen HTTPS en el
+  dominio del juego. Configura HTTPS correctamente antes del despliegue.
 
 El resultado enviado por el navegador no se utiliza para acreditar monedas.
+Ninguna medida garantiza seguridad absoluta: antes de usar saldos reales,
+verifica la configuración de producción y realiza una revisión de seguridad.
 
 ## Desarrollo y pruebas
 

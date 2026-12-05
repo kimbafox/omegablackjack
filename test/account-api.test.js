@@ -16,11 +16,26 @@ test('inicio, Google y billetera solo para el usuario autenticado', async t => {
     email: 'segundo@example.test', password_hash: null, google_sub: 'google-segundo', session_version: 0
   };
   const users = [first, second];
+  const sessions = new Map();
+  let failRevocation = false;
   const pool = {
     async query(sql, params) {
       if (sql.includes('LOWER(email)')) return { rows: users.filter(u => u.email === params[0]) };
       if (sql.includes('google_sub')) return { rows: users.filter(u => u.google_sub === params[0]) };
-      if (sql.includes('FROM users WHERE id')) return { rows: users.filter(u => u.id === params[0] && u.session_version === params[1]) };
+      if (sql.startsWith('INSERT INTO blackjack_sessions')) {
+        sessions.set(params[0], { userId: params[1], expires: params[2] });
+        return { rows: [] };
+      }
+      if (sql.startsWith('DELETE FROM blackjack_sessions')) {
+        if (sql.includes('WHERE id =')) {
+          if (failRevocation) throw new Error('Database unavailable');
+          if (sessions.get(params[0])?.userId === params[1]) sessions.delete(params[0]);
+        } else {
+          for (const [id, session] of sessions) if (session.userId === params[0] && session.expires <= new Date()) sessions.delete(id);
+        }
+        return { rows: [] };
+      }
+      if (sql.includes('FROM users WHERE id')) return { rows: users.filter(u => u.id === params[0] && u.session_version === params[1] && sessions.get(params[2])?.userId === u.id && sessions.get(params[2]).expires > new Date()) };
       if (sql.includes('FROM omega_wallets')) return { rows: [{ id: params[0], balance: params[0] === first.id ? '9007199254740993' : '5' }] };
       if (sql.includes('FROM omega_movements')) {
         assert.match(sql, /ORDER BY created_at DESC, id DESC LIMIT 10/);
@@ -41,8 +56,8 @@ test('inicio, Google y billetera solo para el usuario autenticado', async t => {
       return { sub: second.google_sub };
     }
   });
-  const post = (route, data, origin = base) => fetch(base + route, {
-    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(data)
+  const post = (route, data, origin = base, cookie = '') => fetch(base + route, {
+    method: 'POST', headers: { origin, cookie, 'content-type': 'application/json' }, body: JSON.stringify(data)
   });
 
   assert.equal((await fetch(base + '/api/profile/wallet')).status, 401);
@@ -68,11 +83,21 @@ test('inicio, Google y billetera solo para el usuario autenticado', async t => {
   response = await fetch(base + '/api/profile/wallet', { headers: { cookie: googleCookie } });
   assert.equal((await response.json()).balance, '5');
   assert.equal((await fetch(base + '/api/me', { headers: { cookie: googleCookie + 'x' } })).status, 401);
-  response = await post('/api/auth/logout', {}, 'https://otro.example');
+  response = await post('/api/auth/google', { credential: 'valid' });
+  const otherCookie = response.headers.get('set-cookie').split(';')[0];
+  failRevocation = true;
+  response = await post('/api/auth/logout', {}, base, googleCookie);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('set-cookie'), null);
+  failRevocation = false;
+  response = await post('/api/auth/logout', {}, 'https://otro.example', googleCookie);
   assert.equal(response.status, 403);
-  response = await post('/api/auth/logout', {});
+  assert.equal((await fetch(base + '/api/me', { headers: { cookie: googleCookie } })).status, 200);
+  response = await post('/api/auth/logout', {}, base, googleCookie);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('set-cookie'), /Max-Age=0/);
+  assert.equal((await fetch(base + '/api/me', { headers: { cookie: googleCookie } })).status, 401);
+  assert.equal((await fetch(base + '/api/me', { headers: { cookie: otherCookie } })).status, 200);
 });
 
 test('la configuración exige secretos y origen HTTPS en producción', () => {
