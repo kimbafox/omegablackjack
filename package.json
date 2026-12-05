@@ -1,0 +1,13 @@
+{
+  "name": "omeganetics-blackjack",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Blackjack sin apuestas integrado con OMEGANETICS",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node backend/server.js",
+    "test": "node --test"
+  }
+}
