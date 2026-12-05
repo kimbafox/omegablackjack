@@ -32,7 +32,8 @@ según lo que convenga para no pasarse de 21.
 * **Black Joker:** se transforma al azar en A, 2, 3, 4 o 5. Si es un as, vale
   1 u 11 como cualquier otro as.
 * Al aparecer un joker visible, su valor se revela tras una animación de
-  8 segundos. El valor lo decide el servidor.
+  8 segundos. El valor lo decide el servidor. El Black Joker muestra rayos y
+  el Red Joker chispas doradas durante unos 5 segundos.
 * Si tú o la banca suman 21 con las dos cartas iniciales, la partida termina:
   gana quien lo consiga; si ambos lo consiguen, empatan. Los jokers también
   cuentan según la carta en que se hayan transformado.
@@ -56,7 +57,8 @@ tienen poder.
 * **Espadas:** reemplaza la primera carta de la banca por otra aleatoria.
 * **Diamantes:** activa un premio adicional de 200 OmegaCoin, que solo se
   acredita si ganas y como máximo una vez por cuenta y día UTC. Si se alcanzó
-  el saldo máximo permitido, el premio no se acredita.
+  el saldo máximo permitido, el premio no se acredita. Al aparecer el as de
+  diamantes se muestran manchas rojas durante unos 5 segundos.
 
 Si recibes dos ases, decides sobre ellos en el orden en que aparecieron. Si una
 sustitución elimina un as cuyo poder aún no se ha ofrecido, ese poder se pierde.

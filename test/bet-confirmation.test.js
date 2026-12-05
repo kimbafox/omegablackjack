@@ -94,6 +94,7 @@ test('el joker se revela tras ocho segundos y el poder exige una decisión', asy
       value: '5', textContent: '', disabled: false, hidden: false, children: [], style: {}, dataset: {},
       classList: { add: value => classes.add(value), remove: value => classes.delete(value), contains: value => classes.has(value), toggle() {} },
       addEventListener() {},
+      setAttribute() {},
       replaceChildren() { this.children = []; },
       append(child) { this.children.push(child); }
     };
@@ -125,6 +126,7 @@ test('el joker se revela tras ocho segundos y el poder exige una decisión', asy
   assert.equal(timers[0].delay, 8000);
   const joker = element('player').children[1];
   assert.equal(joker.children[joker.children.length - 1].textContent, '...');
+  assert.ok(joker.children.some(child => child.className === 'card-effect spark-effect'));
   assert.equal(element('ps').textContent, '...');
   assert.equal(element('hit').disabled, true);
   timers[0].callback();
@@ -137,4 +139,43 @@ test('el joker se revela tras ocho segundos y el poder exige una decisión', asy
   assert.equal(JSON.parse(calls.find(call => call.action === 'power').options.body).accept, false);
   assert.equal(element('powerPanel').hidden, true);
   assert.equal(element('hit').disabled, false);
+});
+
+test('cada carta especial visible muestra solo su propio efecto', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'utf8');
+  const script = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+  const elements = new Map();
+  function makeElement() {
+    return {
+      value: '5', textContent: '', children: [], style: {}, dataset: {},
+      classList: { add() {}, remove() {}, toggle() {} },
+      addEventListener() {}, setAttribute() {}, replaceChildren() { this.children = []; },
+      append(child) { this.children.push(child); }
+    };
+  }
+  function element(id) {
+    if (!elements.has(id)) elements.set(id, makeElement());
+    return elements.get(id);
+  }
+  const context = {
+    window: { initOmegaLogin() {}, async loadOmegaAccount() { return false; } },
+    document: { getElementById: element, createElement: makeElement },
+    fetch: async () => ({ ok: true, json: async () => ({}) })
+  };
+  vm.runInNewContext(script, context);
+  await new Promise(resolve => setImmediate(resolve));
+  const cases = [
+    [{ s: 'jokers', r: 'black-joker', as: 'A' }, 'lightning-effect'],
+    [{ s: 'jokers', r: 'red-joker', as: '7' }, 'spark-effect'],
+    [{ s: 'diamonds', r: 'A' }, 'stain-effect'],
+    [{ s: 'hearts', r: 'A' }, null],
+    [{ s: 'diamonds', r: 'A', hidden: true }, null]
+  ];
+  for (const [data, effect] of cases) {
+    context.testCard = data;
+    const node = vm.runInNewContext('card(testCard)', context);
+    const overlays = node.children.filter(child => child.className?.startsWith('card-effect '));
+    assert.equal(overlays.length, effect ? 1 : 0);
+    if (effect) assert.equal(overlays[0].className, 'card-effect ' + effect);
+  }
 });

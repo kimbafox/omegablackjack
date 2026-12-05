@@ -85,10 +85,58 @@ body:before{content:'';position:fixed;inset:-8px;z-index:-1;pointer-events:none;
 .joker.revealing{animation:deal .5s both,jokerReveal 1s .5s infinite alternate}
 .joker.revealing .power{background:#17121e;color:#ffff00}
 @keyframes jokerReveal{from{filter:brightness(1);transform:rotate(-4deg) scale(1)}to{filter:brightness(1.7) drop-shadow(0 0 12px #ffff00);transform:rotate(4deg) scale(1.08)}}
+.card-effect{position:absolute;inset:-25%;z-index:6;pointer-events:none;animation:effectFade 5s forwards}
+.lightning-effect::before,.lightning-effect::after{content:'';position:absolute;top:-8%;left:28%;width:48%;height:116%;background:#c9f8ff;clip-path:polygon(55% 0,15% 42%,45% 39%,22% 100%,90% 30%,58% 34%,82% 0);filter:drop-shadow(0 0 6px #00cfff);animation:lightningFlash 2.5s ease-in-out infinite}
+.lightning-effect::after{left:10%;top:12%;width:35%;height:80%;background:#7c80ff;animation-delay:.6s}
+.spark{position:absolute;left:50%;top:50%;width:11px;height:11px;background:#ffc400;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);filter:drop-shadow(0 0 3px #8e3f00) drop-shadow(0 0 5px #ffae00);animation:sparkBurst 1s ease-out infinite}
+.spark:nth-child(1){--x:-48px;--y:-48px}
+.spark:nth-child(2){--x:48px;--y:-36px;animation-delay:.15s}
+.spark:nth-child(3){--x:60px;--y:20px;animation-delay:.3s}
+.spark:nth-child(4){--x:-55px;--y:32px;animation-delay:.45s}
+.spark:nth-child(5){--x:15px;--y:-65px;animation-delay:.6s}
+.spark:nth-child(6){--x:-12px;--y:64px;animation-delay:.75s}
+.stain-effect{background:radial-gradient(ellipse at 18% 28%,#bd1328d9 0 8%,transparent 9%),radial-gradient(ellipse at 82% 20%,#ef3045c4 0 7%,transparent 8%),radial-gradient(ellipse at 80% 75%,#9f1026d9 0 10%,transparent 11%),radial-gradient(ellipse at 20% 78%,#e2283ec4 0 6%,transparent 7%);animation:stainAppear 5s forwards}
+@keyframes effectFade{0%,85%{opacity:1}100%{opacity:0}}
+@keyframes lightningFlash{0%,100%{opacity:.2}50%{opacity:1}}
+@keyframes sparkBurst{0%{opacity:1;transform:translate(0,0) scale(.5)}80%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) scale(1.5)}}
+@keyframes stainAppear{0%{opacity:0;transform:scale(.5)}15%,80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.1)}}
+@media(prefers-reduced-motion:reduce){.card-effect{display:none}}
 button:focus-visible,input:focus-visible,summary:focus-visible,.movement-list:focus-visible{outline:3px solid #7ce2aa;outline-offset:3px}
 @media(max-width:600px){.account-panel{margin:12px}.account-panel summary{padding:12px;gap:9px}.account-mark{width:36px;height:36px;font-size:20px}.account-heading strong{font-size:17px}.account-heading small{font-size:11px}.account-summary-balance strong{font-size:16px}.account-body{padding:14px}.login-form{grid-template-columns:1fr}.bet-controls{padding:14px}.bet-controls input{width:110px}.bet-controls button{min-width:48px}}
 .table-container{margin-top:210px}
 .crupier-section{top:auto;bottom:calc(100% - 30px)}
+@media(max-width:600px){
+  main{padding:12px;transform-style:flat}
+  header{margin-bottom:20px}
+  h1{transform:none;font-size:clamp(25px,7vw,38px)}
+  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:16px 0}
+  .stats span{min-width:0;padding:9px 5px;text-align:center;font-size:12px;box-shadow:3px 3px #000}
+  .table-container{margin-top:170px;transform:none;transform-style:flat}
+  .crupier-section{top:auto;bottom:calc(100% - 15px);width:min(280px,100%);height:170px}
+  .crupier-zone{top:auto;width:100%;height:100%}
+  #crupier-img{height:210px;max-width:100%;margin:0}
+  .table{min-height:0;padding:16px 10px 20px;border-width:4px;border-radius:22px}
+  .deck-pile{top:12px;right:10px;width:40px;height:56px}
+  .deck-card{border-width:3px}
+  .dealer-section{gap:10px;margin-bottom:12px}
+  .dealer-hand,.hand{gap:7px}
+  .hand{min-height:85px}
+  .player-section{gap:10px}
+  .card{width:clamp(55px,17vw,72px);border-width:3px}
+  .preview-frame{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:48px;margin:0}
+  .preview-frame>span{padding:2px;font-size:8px}
+  .message{margin:12px auto;padding:10px 14px;font-size:18px}
+  .bet-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:12px}
+  .bet-controls label,.bet-controls input,.bet-current,.bet-hint{grid-column:1/-1}
+  .bet-controls input{width:100%}
+  .bet-controls button{min-width:0;min-height:44px;padding:8px 4px}
+  .bet-current{text-align:center}
+  .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:20px 0}
+  .actions #new{grid-column:1/-1}
+  .actions button{min-width:0;min-height:48px;padding:10px 6px}
+  .rules{grid-template-columns:minmax(0,1fr);gap:10px}
+  .rules .panel{transform:none;padding:14px}
+}
 </style>
 <details class="panel account-panel" aria-label="Cuenta de OMEGANETICS" open>
 <summary>
@@ -199,7 +247,21 @@ button:focus-visible,input:focus-visible,summary:focus-visible,.movement-list:fo
 <script src="/blackjack/account.js"></script>
 <script>
 const $=id=>document.getElementById(id);let assets={},busy=false,phase='idle',revision=null,activePower=null,pendingRefresh=false;const symbols={clubs:'♣',diamonds:'♦',hearts:'♥',spades:'♠',jokers:'★'};
-function card(c){let el=document.createElement('div');el.className='card'+(c.hidden?' back':'')+(['hearts','diamonds'].includes(c.s)||c.r==='red-joker'?' red':'')+(c.as?' joker revealing':'');let face=document.createElement('div');face.className='face';face.textContent=c.hidden?'✦':c.as?'★':c.r+' '+symbols[c.s];el.append(face);if(!c.hidden){let corner=document.createElement('span');corner.className='corner';corner.textContent=c.as?'JOKER':c.r;el.append(corner)}let src=c.hidden?'partetrasera.png':assets[c.s+'/'+c.r];if(src){let img=document.createElement('img');img.alt=c.hidden?'Carta oculta':c.r+' '+c.s;img.onerror=()=>img.remove();img.src=src;el.append(img)}if(c.as){let b=document.createElement('span');b.className='power';b.textContent='...';el.append(b);el.reveal=()=>{b.textContent='¡'+c.as+'!';el.classList.remove('revealing')}}el.addEventListener('mouseenter',()=>{if(!el.classList.contains('revealing'))showCardPreview(c,src)});el.addEventListener('mouseleave',hideCardPreview);return el}
+function card(c){
+  let el=document.createElement('div');el.className='card'+(c.hidden?' back':'')+(['hearts','diamonds'].includes(c.s)||c.r==='red-joker'?' red':'')+(c.as?' joker revealing':'');
+  let face=document.createElement('div');face.className='face';face.textContent=c.hidden?'✦':c.as?'★':c.r+' '+symbols[c.s];el.append(face);
+  if(!c.hidden){let corner=document.createElement('span');corner.className='corner';corner.textContent=c.as?'JOKER':c.r;el.append(corner)}
+  let src=c.hidden?'partetrasera.png':assets[c.s+'/'+c.r];
+  if(src){let img=document.createElement('img');img.alt=c.hidden?'Carta oculta':c.r+' '+c.s;img.onerror=()=>img.remove();img.src=src;el.append(img)}
+  const effect=!c.hidden&&(c.s==='jokers'&&c.r==='black-joker'?'lightning-effect':c.s==='jokers'&&c.r==='red-joker'?'spark-effect':c.s==='diamonds'&&c.r==='A'?'stain-effect':'');
+  if(effect){
+    let overlay=document.createElement('div');overlay.className='card-effect '+effect;overlay.setAttribute('aria-hidden','true');
+    if(effect==='spark-effect')for(let i=0;i<6;i++){let spark=document.createElement('span');spark.className='spark';overlay.append(spark)}
+    el.append(overlay);
+  }
+  if(c.as){let b=document.createElement('span');b.className='power';b.textContent='...';el.append(b);el.reveal=()=>{b.textContent='¡'+c.as+'!';el.classList.remove('revealing')}}
+  el.addEventListener('mouseenter',()=>{if(!el.classList.contains('revealing'))showCardPreview(c,src)});el.addEventListener('mouseleave',hideCardPreview);return el
+}
 function showCardPreview(c,src){let preview=$('cardPreview');preview.classList.toggle('red',['hearts','diamonds'].includes(c.s)||c.r==='red-joker');if(src){let img=document.createElement('img');img.alt=c.hidden?'Carta oculta':c.r+' '+c.s;img.src=src;preview.replaceChildren(img)}else{let face=document.createElement('div');face.className='face';face.textContent=c.hidden?'✦':c.as?'★':c.r+' '+symbols[c.s];preview.replaceChildren(face)}preview.classList.add('show')}
 function hideCardPreview(){$('cardPreview').classList.remove('show')}
 function hand(id,arr){let box=$(id),reveals=[];arr.forEach((c,i)=>{let key=JSON.stringify(c);if(box.children[i]?.dataset.key===key)return;let el=card(c);el.dataset.key=key;el.style.animationDelay=(i*100)+'ms';if(box.children[i])box.replaceChild(el,box.children[i]);else box.append(el);if(el.reveal)reveals.push(el.reveal)});while(box.children.length>arr.length)box.lastChild.remove();return reveals}
